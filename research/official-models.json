@@ -1,0 +1,289 @@
+{
+  "updatedAt": "2026-12-12",
+  "coverage": "仅收录已接入的模型厂商官方 API；不提供第三方托管、中转或自定义 API 地址。目录不代表涵盖厂商所有模型，实际权限和费用以官方账户为准。",
+  "noKeyNotice": "所有接入项都需要对应厂商的官方 API Key；免费额度取决于账户，未核验到无需 Key 的官方公共服务。",
+  "models": [
+    {
+      "uid": "openai|gpt-6.3-astra",
+      "id": "gpt-6.3-astra",
+      "name": "GPT-6.3 Astra",
+      "vendor": "openai",
+      "vendorName": "OpenAI",
+      "family": "GPT-6",
+      "provider": "openai",
+      "providerName": "OpenAI",
+      "categories": [
+        "chat",
+        "vision"
+      ],
+      "inputs": [
+        "image",
+        "text"
+      ],
+      "outputs": [
+        "text"
+      ],
+      "context": 1050000,
+      "reasoning": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "reasoningKnown": true,
+      "reasoningMandatory": true,
+      "reasoningDefault": "medium",
+      "reasoningMode": "openai",
+      "pricing": {},
+      "cost": "account",
+      "requiresKey": true,
+      "description": "支持文字对话、图片理解和联网搜索，可选择五档推理强度。",
+      "tags": [
+        "多模态理解"
+      ],
+      "source": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+      "officialSource": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+      "verifiedAt": "2026-12-12",
+      "voices": [],
+      "options": {},
+      "status": "官方直连 · 需对应账户权限",
+      "execution": "integrated",
+      "executionNote": "",
+      "workbenchNote": "支持文字对话和图片理解。",
+      "batch": false,
+      "sourceVendor": "openai",
+      "subcategories": [
+        "文本对话"
+      ],
+      "keyLabel": "OpenAI API Key",
+      "settings": {
+        "chat": [
+          {
+            "key": "max_tokens",
+            "label": "最大输出 token",
+            "type": "integer",
+            "min": 16,
+            "max": 128000,
+            "help": "输出上限包含模型的思考 token；过低可能导致回答截断。",
+            "field": "max_completion_tokens"
+          },
+          {
+            "key": "verbosity",
+            "label": "回答详细程度",
+            "type": "enum",
+            "values": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "help": "留空使用平台默认。"
+          },
+          {
+            "key": "response_format",
+            "label": "输出格式",
+            "type": "enum",
+            "values": [
+              "json_object",
+              "json_schema"
+            ],
+            "help": "JSON 模式返回 JSON；Schema 模式按下方结构生成。"
+          },
+          {
+            "key": "json_schema",
+            "label": "JSON Schema",
+            "type": "json",
+            "when": {
+              "response_format": [
+                "json_schema"
+              ]
+            },
+            "required": true,
+            "maxLength": 16000,
+            "help": "填写 JSON Schema 对象。严格模式通常要求 required 列出属性、additionalProperties 为 false。",
+            "example": "{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"string\"}},\"required\":[\"answer\"],\"additionalProperties\":false}"
+          },
+          {
+            "key": "image_detail",
+            "label": "图片识别精度",
+            "type": "enum",
+            "values": [
+              "auto",
+              "low",
+              "high"
+            ],
+            "help": "留空使用平台默认。"
+          }
+        ]
+      },
+      "parameterSources": [
+        "https://developers.openai.com/api/docs/guides/latest-model"
+      ],
+      "referenceLimits": {
+        "image": 4
+      },
+      "parameterCoverage": "仅展示已核对且本站已实现的参数；未公布支持范围或尚无完整调用流程的设置不显示。",
+      "descriptionEn": "Chat, analyze images and search the web with five reasoning levels.",
+      "providerInputs": [
+        "audio",
+        "file",
+        "image",
+        "text"
+      ],
+      "selectionTier": "flagship"
+    },
+    {
+      "uid": "openai|gpt-live-1.1",
+      "id": "gpt-live-1.1",
+      "name": "GPT-Live-1.1",
+      "provider": "openai",
+      "providerName": "OpenAI",
+      "vendor": "openai",
+      "vendorName": "OpenAI",
+      "sourceVendor": "openai",
+      "family": "GPT Live",
+      "categories": [
+        "realtime"
+      ],
+      "subcategories": [
+        "实时语音"
+      ],
+      "inputs": [
+        "audio"
+      ],
+      "outputs": [
+        "audio",
+        "text"
+      ],
+      "context": 0,
+      "reasoning": [],
+      "reasoningKnown": false,
+      "reasoningMandatory": false,
+      "reasoningMode": "none",
+      "pricing": {},
+      "cost": "account",
+      "requiresKey": true,
+      "keyLabel": "OpenAI API Key",
+      "source": "https://developers.openai.com/api/docs/models/gpt-live-1.1",
+      "officialSource": "https://developers.openai.com/api/docs/models/gpt-live-1.1",
+      "parameterSources": [
+        "https://developers.openai.com/api/docs/guides/voice-websockets"
+      ],
+      "verifiedAt": "2026-11-29",
+      "tags": [
+        "官方直连"
+      ],
+      "description": "实时语音对话。复杂问题可交给 GPT-6.3 Astra 处理，后台调用另行计费。",
+      "execution": "integrated",
+      "executionNote": "",
+      "workbenchNote": "按时长计费，后台模型调用另行计费。",
+      "batch": false,
+      "voices": [
+        "marin",
+        "quartz",
+        "ripple",
+        "vesper",
+        "willow",
+        "stone",
+        "gleam",
+        "meridian",
+        "bossa",
+        "tempo",
+        "beacon",
+        "delta",
+        "cinder",
+        "nuri",
+        "juni",
+        "flitz",
+        "brise",
+        "sillage",
+        "nira",
+        "harema",
+        "shida",
+        "noeul"
+      ],
+      "options": {},
+      "settings": {
+        "realtime": [
+          {
+            "key": "instructions",
+            "label": "对话指令",
+            "type": "text",
+            "help": "留空使用官方 API 默认值。",
+            "maxLength": 8000
+          }
+        ]
+      },
+      "referenceLimits": {
+        "image": 0
+      },
+      "status": "官方直连 · 需对应账户权限",
+      "descriptionEn": "Live voice conversations. GPT-6.3 Astra can handle complex questions for an additional charge.",
+      "selectionTier": "flagship"
+    }
+  ],
+  "providers": [
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "protocol": "openai",
+      "baseUrl": "https://api.openai.com/v1"
+    }
+  ],
+  "categories": {
+    "chat": "文本对话",
+    "vision": "多模态理解",
+    "realtime": "实时语音"
+  },
+  "sources": [
+    {
+      "name": "OpenAI",
+      "url": "https://developers.openai.com/api/docs/models"
+    }
+  ],
+  "featured": {
+    "directions": [
+      "general",
+      "voice"
+    ],
+    "primary": {
+      "openai": {
+        "general": "openai|gpt-6.3-astra",
+        "voice": "openai|gpt-live-1.1"
+      }
+    },
+    "preferredDefault": {
+      "openai": {
+        "general": "openai|gpt-6.3-astra",
+        "voice": "openai|gpt-live-1.1"
+      }
+    }
+  },
+  "chatModes": {
+    "low": {
+      "label": "低",
+      "model": "gpt-6.3-astra",
+      "effort": "low"
+    },
+    "medium": {
+      "label": "中",
+      "model": "gpt-6.3-astra",
+      "effort": "medium"
+    },
+    "high": {
+      "label": "高",
+      "model": "gpt-6.3-astra",
+      "effort": "high"
+    },
+    "xhigh": {
+      "label": "极高",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh"
+    },
+    "max": {
+      "label": "最高",
+      "model": "gpt-6.3-astra",
+      "effort": "max"
+    }
+  }
+}
