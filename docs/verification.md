@@ -1,5 +1,7 @@
 # Connection experience and bilingual release verification — 28 October 2026
 
+[English](verification.md) · [简体中文](verification.zh-CN.md)
+
 This document records the checks and catalogue as they were on 28 October 2026; it is historical evidence, not a description of the current release. For current behaviour and the latest local test results, see the README.
 
 ## Release behaviour

@@ -1,5 +1,7 @@
 # Murmwick storage and recovery
 
+[English](distributed-storage.md) · [简体中文](distributed-storage.zh-CN.md)
+
 This guide describes the current single-database deployment. For host-specific paths, startup, backup and restore, use `Linux_Server_*/SERVER_CURRENT_STATE.md` and `Linux_Server_*/Recovery_Tools/README.md` in local OneDrive. Confirm the installed release and its configuration before maintenance.
 
 ## Architecture and availability

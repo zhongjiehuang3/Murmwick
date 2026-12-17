@@ -79,6 +79,49 @@ public final class SecurityFilter implements Filter {
         for (int i = 0; i < slashCount; i++) if (depthPath.charAt(i) == '/') cssPath.append("../");
         String action = cssPath.toString() + "_access";
         cssPath.append("access.css");
-        res.getWriter().write("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>测试人员验证 · Murmwick</title><link rel=\"stylesheet\" href=\"" + RegionAccess.escape(cssPath.toString()) + "\"></head><body><main class=\"card\"><div class=\"brand\">MURMWICK</div><h1>测试人员验证</h1><p>" + (knownRestricted ? "您当前位于中国大陆、澳门或香港地区。本系统不向这些地区的公众开放。" : "暂时无法确认您的访问地区。") + "如您是本系统的测试人员，请输入密码继续。</p><form method=\"post\" action=\"" + RegionAccess.escape(action) + "\"><input type=\"hidden\" name=\"murmwick_access_token\" value=\"" + RegionAccess.escape(RegionAccess.token(session)) + "\"><label for=\"tester-password\">测试人员密码</label><input id=\"tester-password\" name=\"murmwick_access_password\" type=\"password\" autocomplete=\"current-password\" required autofocus>" + (invalid ? "<p class=\"error\" role=\"alert\">验证失败，请检查密码后重试。</p>" : "") + "<button type=\"submit\">验证并继续</button></form><p class=\"credit\">IP 地理位置数据：<a href=\"https://db-ip.com\">DB-IP</a></p></main></body></html>");
+        // A native switch also works before JavaScript or application storage is available.
+        boolean chinese = invalid && "zh".equals(req.getParameter("language"));
+        String region = knownRestricted
+                ? "This service is unavailable to the public in mainland China, Macao and Hong Kong."
+                : "We could not verify your region.";
+        String regionZh = knownRestricted
+                ? "您当前位于中国大陆、澳门或香港地区。本系统不向这些地区的公众开放。"
+                : "暂时无法确认您的访问地区。";
+        String error = invalid ? """
+                <p class="error" role="alert"><span class="en" lang="en">Verification failed. Check your password and try again.</span>
+                  <span class="zh" lang="zh-CN">验证失败，请检查密码后重试。</span></p>
+                """ : "";
+        res.getWriter().write("""
+                <!doctype html>
+                <html lang="en"><head>
+                  <meta charset="utf-8">
+                  <meta name="viewport" content="width=device-width,initial-scale=1">
+                  <title>Tester verification · Murmwick</title>
+                  <link rel="stylesheet" href="%s">
+                  <style>
+                    #language { position: absolute; width: 1px; min-height: 1px; height: 1px; opacity: 0; }
+                    .language { float: right; margin: 0; color: #b7c9ff; cursor: pointer; }
+                    #language:focus-visible + label { outline: 2px solid #8fa7ff; outline-offset: 4px; }
+                    #language:not(:checked) ~ * .zh, #language:checked ~ * .en { display: none; }
+                    h1 { clear: both; }
+                  </style>
+                </head><body><main class="card">
+                  <form method="post" action="%s">
+                    <input id="language" name="language" type="checkbox" value="zh"%s>
+                    <label class="language" for="language"><span class="en" lang="zh-CN">中文</span><span class="zh" lang="en">English</span></label>
+                    <div class="brand">MURMWICK</div>
+                    <h1><span class="en" lang="en">Tester verification</span><span class="zh" lang="zh-CN">测试人员验证</span></h1>
+                    <p><span class="en" lang="en">%s If you are a tester, enter your password to continue.</span>
+                      <span class="zh" lang="zh-CN">%s如您是本系统的测试人员，请输入密码继续。</span></p>
+                    <input type="hidden" name="murmwick_access_token" value="%s">
+                    <label for="tester-password"><span class="en" lang="en">Tester password</span><span class="zh" lang="zh-CN">测试人员密码</span></label>
+                    <input id="tester-password" name="murmwick_access_password" type="password" autocomplete="current-password" required autofocus>
+                    %s
+                    <button type="submit"><span class="en" lang="en">Verify and continue</span><span class="zh" lang="zh-CN">验证并继续</span></button>
+                    <p class="credit"><span class="en" lang="en">IP location data from </span><span class="zh" lang="zh-CN">IP 地理位置数据：</span><a href="https://db-ip.com">DB-IP</a></p>
+                  </form>
+                </main></body></html>
+                """.formatted(RegionAccess.escape(cssPath.toString()), RegionAccess.escape(action), chinese ? " checked" : "",
+                              region, regionZh, RegionAccess.escape(RegionAccess.token(session)), error));
     }
 }

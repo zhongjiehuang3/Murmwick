@@ -1,5 +1,7 @@
 # Web model catalogue
 
+[English](model-catalog.md) · [简体中文](model-catalog.zh-CN.md)
+
 Murmwick accepts two OpenAI models for new requests. Saved messages keep the original provider and model labels. An unavailable browser preference falls back to a current selection.
 
 | Model | Use | Reasoning |

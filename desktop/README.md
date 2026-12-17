@@ -1,5 +1,7 @@
 # Murmwick for Windows · First preview
 
+[English](README.md) · [简体中文](README.zh-CN.md)
+
 Murmwick Desktop runs in a native WinUI 3 window on Windows 10 version 22H2 (build 19045) or Windows 11, on x64 PCs. Its separate worker can run recurring AI tasks while the Windows account is signed in and the computer is awake.
 
 [Download the first Windows preview](https://murmwick.zhongjiehuang.com/downloads/)

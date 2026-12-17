@@ -1,3 +1,5 @@
+[English](NAMES_AND_DIRECTIONS_RELEASE.md) · [简体中文](NAMES_AND_DIRECTIONS_RELEASE.zh-CN.md)
+
 > Historical release record. Paths beginning `OneDrive root/` are relative to the `Zhongjie_Huang_s_Database` folder in OneDrive. Verify current settings and recovery material before acting on historical details.
 
 # Murmwick account names and model categories release

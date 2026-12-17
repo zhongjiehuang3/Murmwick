@@ -1,5 +1,7 @@
 # Murmwick model and selection release — 21 November 2026
 
+[English](MODELS_RELEASE_2026-11-21.md) · [简体中文](MODELS_RELEASE_2026-11-21.zh-CN.md)
+
 Both application servers run the same reviewed Murmwick WAR, SHA-256 `e6442730c9c448ce79b1012cd8d09905f71b6d959662da94519c2bac099ddbf7`. Release ID: `c72452f7-507e-45cd-b2d0-f3ddd6d209c0`. This candidate was built from the previously running WAR and changes only the reviewed model catalogue, provider routing, and selection UI: xAI and the model search box were removed; GPT-6.2 Sol, GPT-6.2 Astra and Qwen4 Max were added. Removing xAI also removed its text-to-speech option. The candidate does not include other local changes that require production database tables which are not present.
 
 The full local `target/murmwick.war` has SHA-256 `c4860361901cfd051ce1ff2fff9b966bbdaf7fe78bdecdd166c70474d8eea5c3` and is **not** the deployed WAR. Do not directly replace production with that complete build: first assess its additional database schema, configuration, capacity and rollback requirements. A rebuild from the full local project is not equivalent to this reviewed minimal candidate.

@@ -1,5 +1,7 @@
 # Generated image receipts and binary reads (candidate gate 5)
 
+[English](provider-image-receipts.md) · [简体中文](provider-image-receipts.zh-CN.md)
+
 This is the candidate protocol. Unit tests and synthetic provider streams do not establish real two-server acceptance. Formal writes remain closed until the matching migration, controller, capacity model and HTTP fault tests have passed.
 
 A native image generation request makes one external HTTP request. Its `parameters.n` is an integer from 1 through 4. Each decoded image may contain at most 12 MiB (12,582,912 bytes). Four images may therefore contain 48 MiB of decoded image data. The existing file batch limit remains 64 MiB. The streaming JSON parser bounds encoded image data separately from a 64 KiB JSON envelope. That envelope is a response protocol bound; it is not additional disk safety space. No second provider request is made to recover a missing or uncertain result.

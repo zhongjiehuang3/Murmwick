@@ -1,5 +1,7 @@
 # Murmwick image chat release — 17 November 2026
 
+[English](IMAGE_CHAT_RELEASE_2026-11-17.md) · [简体中文](IMAGE_CHAT_RELEASE_2026-11-17.zh-CN.md)
+
 > The WAR hashes below are historical and were superseded by the contextual image follow-up release; see `IMAGE_FOLLOWUP_RELEASE_2026-11-17.md`.
 
 Both application hosts run Murmwick WAR SHA-256 `98bf56587fcc1179425ecf540550f684b5b98f35f5e5176c8facb3ec1bb370e7`, installed as release `3572f2f9-e84d-4328-8c95-7ccd13c645bb` from the prior WAR `40158c2c02c5b04987744ab50214a86a7ef4ff56b23432c35571922106d2a77f`. The release changes only `app.js`, `markdown.js`, `i18n-data.js`, `index.html`, their existing call-source copies where applicable, and the new `image-intent.js`. Server classes and the other application WARs remain unchanged.

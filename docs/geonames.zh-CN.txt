@@ -1,0 +1,17 @@
+GeoNames 城市地名录（本地派生索引）
+
+英文说明见 ../src/main/resources/geonames/README.txt
+
+源文件 https://download.geonames.org/export/dump/cities500.zip
+源压缩包 SHA-256 为 750455a31c0690d643455a64f5c812c35cf9d3ad083eb497a22113b64e5eb2c9
+快照日期为 2026 年 11 月 17 日。cities500 收录人口超过 500 的居民点和行政区驻地，不提供行政区边界。
+行政区名称来自 https://download.geonames.org/export/dump/admin1CodesASCII.txt
+
+数据由 GeoNames（https://www.geonames.org/）提供，采用知识共享署名 4.0 国际许可协议。
+许可条款见 https://creativecommons.org/licenses/by/4.0/ 。
+本地文件选取部分字段和名称，整理并排序，只保留中文及拉丁字母拼写。查询仅支持精确匹配。
+GeoNames 不保证数据准确、完整。
+
+更新时下载两个源文件，运行 scripts/build-geonames-index.py 并替换 admin1-codes.txt。
+根据输出的文件大小更新 CityLookup.INDEX_SIZE 和 RECORDS_SIZE，记录新的快照日期和源文件 SHA-256。
+发布前运行 CityLookupTest 和限制堆内存的 CityLookupMemoryHarness。

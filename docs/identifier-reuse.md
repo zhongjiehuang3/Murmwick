@@ -1,5 +1,7 @@
 # Murmwick identifier reuse
 
+[English](identifier-reuse.md) · [简体中文](identifier-reuse.zh-CN.md)
+
 This document describes the current Murmwick source as inspected on 14 November 2026. No identifier-allocation runtime or account CRUD was added by this audit. The source review does not establish the complete live database schema, all external administration procedures, or the absence of independently managed records.
 
 - **Users:** The application uses numeric user IDs and a separate account generation. The reviewed account servlet provides login, logout, password changes and API-key management; it does not implement user registration or account deletion. The reviewed project deployment and maintenance scripts do not expose a production user-creation or deletion allocator. There is therefore no existing user-creation transaction to which a recycling allocator can be safely attached. Do not reset `AUTO_INCREMENT`, renumber accounts or assume a vacant user ID is safe to assign.

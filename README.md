@@ -1,5 +1,7 @@
 # Murmwick
 
+[English](README.md) · [简体中文](README.zh-CN.md)
+
 > **Current deployment.** Both application hosts share the single production MySQL instance on Server 2. Server 1 serves its own site assets and sends the database-intensive API and Live requests through a private tunnel to Tomcat on Server 2. There is no automatic application or database failover. See local OneDrive `Linux_Server_*/SERVER_CURRENT_STATE.md` for current server state and `Linux_Server_*/Recovery_Tools/README.md` for recovery operations.
 
 Murmwick's first preview combines a bilingual web workspace with a native desktop app for Windows 10 version 22H2 and Windows 11. The web workspace uses Java, plain HTML/CSS/JavaScript, and Tomcat 11.
@@ -33,13 +35,13 @@ The connection check only requests the official model list; it does not generate
 
 ## Privacy and inspectable calls
 
-The request path is **browser → this site's Java service → the selected manufacturer's official API**. An explicit destination allowlist is used and upstream redirects are disabled.
+The request path is **browser → this site's Java service → the selected provider's official API**. An explicit destination allowlist is used and upstream redirects are disabled.
 
 Guest conversations, attachments and provider keys are encrypted in the shared SQL guest store and associated with the current server session and browser tab, so they can be restored on refresh. Tomcat replicates only an immutable random guest identity, while the shared SQL gate protects concurrent updates, staging, idempotent results and global capacity. Access expires after ten minutes of inactivity; encrypted rows and operation receipts remain until explicit maintenance and are not physically erased when a tab closes. A still-valid Tomcat session can explicitly renew its guest lease without discarding pending operations. The tab identifier and preferences are stored in the browser. Necessary cookies support sessions and sign-in. Legacy opt-in local chat history is migrated when present. Guest data is separate from account data unless the user chooses to import it.
 
 Signed-in accounts can save conversations and files in the account workspace and store provider keys in an encrypted vault. The server needs its private database configuration and vault key to access this data. File-library limits are 2 GB (2,000,000,000 bytes) per account, including trash and in-flight reservations, and 4 MiB per upload or generated download. Historical image reservations have their own 12 MiB limit. The account quota returned by the workspace API drives the library display.
 
-Every model/search/batch/realtime intent now carries a durable request UUID. Confirmed CLAIMED and SENT receipts precede external dispatch; SENT/UNKNOWN are queried rather than automatically replayed. Results are encrypted, bounded and recoverable by the same owner when retained. A browser keeps the original UUID until its displayed result is separately saved with account/guest durability confirmation. Realtime audio remains a live stream and is not replayed after a crash. This is not an exactly-once billing guarantee from a provider. Keep provider receipts and encryption configuration with the database and its protected backup.
+Every model/search/batch/realtime intent now carries a durable request UUID. Confirmed CLAIMED and SENT receipts precede external dispatch; SENT/UNKNOWN are queried rather than automatically replayed. Results are encrypted, bounded and recoverable by the same owner when retained. A browser keeps the original UUID until its displayed result is separately saved with account/guest durability confirmation. Realtime audio remains a live stream and is not replayed after a crash. This is not an exactly-once billing guarantee from a provider. Keep provider receipts, database contents and encryption configuration together in the owner’s protected off-server recovery copy.
 
 The source viewer exposes 29 actual Java and JavaScript files with SHA-256 fingerprints. Maven bundles the current files unchanged under `WEB-INF/classes/call-source/`. `GET /api/source` lists them; `GET /api/source?file=server/ModelGateway.java` reads an allowlisted file. The endpoint does not read arbitrary server files, environment variables or credentials.
 
@@ -57,6 +59,14 @@ The script regenerates the model catalog, runs the JavaScript and Java test suit
 
 On both production hosts, inspect Tomcat's `conf/Catalina/localhost/murmwick.xml` before deploying. Its current `docBase` is `/var/lib/application-cluster/app-config/brand-apps/murmwick`. Compare the candidate WAR entries against this directory and preserve the separately managed downloads. For a browser update, check both the served script and its copy under `WEB-INF/classes/call-source/browser/`. Verify the published fingerprints at `/api/source` and the node identity at `/api/server` over HTTPS on each host.
 
+Before replacing any files, compute the candidate WAR's SHA-256 on the build machine. On Server 2 run the following command with the candidate digest and read access to the monitor configuration.
+
+```sh
+python3 -B scripts/check-release.py --candidate-sha256 "$CANDIDATE_SHA256"
+```
+
+A new digest requires a release review before installation, even when only a translation changed. Compare every changed WAR member and the active application files with the reviewed release. Preserve the prior measurements only if the review establishes that all capacity dependencies are identical. Otherwise repeat capacity validation. After publication run `python3 -B scripts/check-release.py` on **each host** and compare the two WAR digests. This checks local admission and the public HTTPS interfaces for Murmwick, Sumbrim, UCost and the portfolio. The home page and `/api/health` can still succeed during an admission failure.
+
 The capacity monitor on Server 2 verifies the SHA-256 of `/var/lib/tomcat/webapps/murmwick.war` and protected classes inside the active application directory. Check every entry of the monitor's `capacityArtifacts` before installation. A mismatched hash can block requests on both hosts. Keep validated binaries when their sources and contracts are unchanged. Changes to protected components require revalidation of the capacity model. After deployment or recovery verify admission and the active source fingerprints on both nodes.
 
 Server 1 keeps its local Tomcat, restricted database tunnel and JDBC TLS verification. For the Murmwick virtual host alone, `/etc/portfolio-apex/murmwick-transfer.inc` routes authentication, workspace, guest, provider, Live and desktop API requests through `murmwick-db-local.service` (loopback port 18882) to Server 2's loopback Tomcat connector. This keeps SQL round trips local to MySQL. Static content, node identity and health probes stay local. A working tunnel and Server 2 application are now needed for the forwarded paths. Test an authenticated workspace read through both public entrances after deployment. To revert routing, restore the previous Murmwick include, validate and reload Nginx, then stop the extra tunnel. The original database tunnel remains necessary.
@@ -70,6 +80,8 @@ Each account has a 2,000,000,000-byte library quota including trash and pending 
 See [storage and recovery](docs/distributed-storage.md) for the current data and operation contract. Use `Linux_Server_*/SERVER_CURRENT_STATE.md` and `Linux_Server_*/Recovery_Tools/README.md` in local OneDrive. Preserve protected database configuration, vault keys, TLS, identity/session state and a verified recovery copy; do not place credentials in the source or deployment archive.
 
 ### Regional tester access
+
+The verification form opens in English. Select **中文** to read the same prompt and validation errors in Chinese. Switching languages works without JavaScript and preserves any text already entered.
 
 The server checks the visitor's IP against DB-IP Country Lite. Visitors identified as CN, HK or MO must enter the tester password; an unknown location also requires verification. The password is checked on the server and grants access for the current Tomcat session. Do not put it in source code, the WAR, or Nginx access logs.
 
@@ -95,7 +107,7 @@ Health: `GET /api/health`. JSON endpoints `POST /api/run`, `POST /api/batch` and
 | `desktop/` | Windows desktop app, background worker, and installer tooling |
 | `target/murmwick.war` | Build of the web workspace from this repository |
 
-This repository mirrors the current local project files, including the build tools and latest WAR. Transient build output, operating-system metadata, logs and private environment files are excluded. English documentation accompanies the deliberately bilingual application.
+This repository mirrors the current local project files, including the build tools and latest WAR. Transient build output, operating-system metadata, logs and private environment files are excluded. Documentation is available in English and Simplified Chinese.
 
 ### File storage and recovery
 
@@ -111,3 +123,5 @@ File lists are paginated with `page` and `pageSize` (maximum 100); responses inc
 ## Identifier reuse
 
 See [identifier reuse policy](docs/identifier-reuse.md) for the current safe numeric-ID scope, transaction and generation requirements, and identifiers that must not be recycled.
+
+[GeoNames index and update instructions](src/main/resources/geonames/README.txt)

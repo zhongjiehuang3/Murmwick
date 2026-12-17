@@ -1,3 +1,5 @@
+[English](LIBRARY_RECOVERY_2026-11-14.md) · [简体中文](LIBRARY_RECOVERY_2026-11-14.zh-CN.md)
+
 > Historical release record. Paths beginning `OneDrive root/` are relative to the `Zhongjie_Huang_s_Database` folder in OneDrive. Verify current settings and recovery material before acting on historical details.
 
 # Murmwick library recovery — 14 November 2026

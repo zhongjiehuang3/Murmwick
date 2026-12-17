@@ -1,5 +1,7 @@
 # Murmwick transcription repair — 15 November 2026
 
+[English](TRANSCRIPTION_REPAIR_2026-11-15.md) · [简体中文](TRANSCRIPTION_REPAIR_2026-11-15.zh-CN.md)
+
 Both hosts run Murmwick WAR SHA-256 `626aaf38c6ba806d7ca2b1afef449140fd705eaaa13442ebd42bff06275973df`, installed as release `defb6691-a335-49ab-9fbc-710d3a0019b5` from the prior `e9ef933cefd9faed2dcbde2d323847d7c90d61265a94d5a0b684e49d974be6ea` WAR. The reviewed changes are limited to the realtime bridge classes and source, three browser assets and two corresponding browser call-source copies. Other WAR entries and the other applications' WARs remain unchanged. The prior WAR and deployment receipts are retained under `/var/lib/codex-validation/murmwick-ui-preimages/defb6691-a335-49ab-9fbc-710d3a0019b5` on each host. Server 2's capacity proof and monitor were rebound to the reviewed WAR without claiming a new capacity test.
 
 New browser sessions ask the conversation session itself for `gpt-transcribe` input transcription and associate results by the conversation item ID. This replaces the second independently segmented audio connection for new sessions, while older browser sessions retain their previous protocol until refreshed. Speech conversation and interruption stay live; recognized text appears after an audio turn is committed. Empty recognition and provider transcription failures are displayed separately, and only an allowlisted error code is relayed.

@@ -54,6 +54,10 @@ class RegionAccessTest {
         SecurityFilter filter = new SecurityFilter(() -> "test-password");
         filter.doFilter(req, res, chain);
         assertTrue(body.toString().contains("暂时无法确认"));
+        assertTrue(body.toString().contains("We could not verify your region."));
+        assertTrue(body.toString().contains("<html lang=\"en\">"));
+        assertTrue(body.toString().contains("value=\"zh\">"));
+        verify(res).setStatus(HttpServletResponse.SC_FORBIDDEN);
         assertEquals("/murmwick/original?x=1", attributes.get(RegionAccess.RETURN_TO));
         String token = (String) attributes.get(RegionAccess.TOKEN);
         assertNotNull(token);
@@ -62,9 +66,12 @@ class RegionAccessTest {
         when(req.getMethod()).thenReturn("POST");
         when(req.getContentType()).thenReturn("application/x-www-form-urlencoded");
         when(req.getParameter("murmwick_access_token")).thenReturn(token);
+        when(req.getParameter("language")).thenReturn("zh");
         when(req.getParameter("murmwick_access_password")).thenReturn("wrong");
         filter.doFilter(req, res, chain);
         assertTrue(body.toString().contains("验证失败"));
+        assertTrue(body.toString().contains("Verification failed."));
+        assertTrue(body.toString().contains("value=\"zh\" checked>"));
         assertNull(attributes.get(RegionAccess.VERIFIED));
         when(req.getParameter("murmwick_access_password")).thenReturn("test-password");
         filter.doFilter(req, res, chain);

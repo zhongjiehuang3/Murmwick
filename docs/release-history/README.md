@@ -1,5 +1,7 @@
 # Murmwick release history
 
+[English](README.md) · [简体中文](README.zh-CN.md)
+
 These are point-in-time records moved from the former project operations folder. Current implementation guidance is in the parent `docs` folder. Paths described as `OneDrive root/` start at `Zhongjie_Huang_s_Database`.
 
 - [ATTACHMENTS RELEASE](ATTACHMENTS_RELEASE.md)

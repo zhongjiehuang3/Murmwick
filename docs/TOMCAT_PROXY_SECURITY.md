@@ -1,5 +1,7 @@
 # Tomcat 11 proxy and tester credential configuration
 
+[English](TOMCAT_PROXY_SECURITY.md) · [简体中文](TOMCAT_PROXY_SECURITY.zh-CN.md)
+
 Source checkpoint, 11 November 2026. The changes below still require the complete
 real entry, session and failure acceptance before formal writes are opened.
 

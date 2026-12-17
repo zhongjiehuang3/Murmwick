@@ -1,5 +1,7 @@
 # Gmail integration: implementation and release status
 
+[English](gmail-integration-design.md) · [简体中文](gmail-integration-design.zh-CN.md)
+
 The Gmail classes and browser component are an **unregistered prototype**, not
 a deployed integration. The server must not expose the routes or accept live
 Google credentials until the review and infrastructure requirements below

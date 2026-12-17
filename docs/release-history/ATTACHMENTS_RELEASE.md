@@ -1,3 +1,5 @@
+[English](ATTACHMENTS_RELEASE.md) · [简体中文](ATTACHMENTS_RELEASE.zh-CN.md)
+
 > Historical release record. Paths beginning `OneDrive root/` are relative to the `Zhongjie_Huang_s_Database` folder in OneDrive. Verify current settings and recovery material before acting on historical details.
 
 > **Current recovery paths:** The original local `Server_Recovery_Work` and its historical OneDrive archive have been retired. Use the new OneDrive `Recovery_Tools` and local custody location documented in `SERVER_RECOVERY_ONEDRIVE_MIGRATION.md` (see `OneDrive root/Linux_Server_2026-11-21/SERVER_RECOVERY_ONEDRIVE_MIGRATION.md`); paths below describe the historical release.
