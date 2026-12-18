@@ -21,8 +21,12 @@ public sealed partial class ProviderClient
         var content = new StreamContent(audio);
         content.Headers.ContentType = new MediaTypeHeaderValue(extension switch
         {
-            ".wav" => "audio/wav", ".m4a" or ".mp4" => "audio/mp4", ".ogg" => "audio/ogg",
-            ".webm" => "audio/webm", ".flac" => "audio/flac", _ => "audio/mpeg"
+            ".wav" => "audio/wav",
+            ".m4a" or ".mp4" => "audio/mp4",
+            ".ogg" => "audio/ogg",
+            ".webm" => "audio/webm",
+            ".flac" => "audio/flac",
+            _ => "audio/mpeg"
         });
         request.Add(content, "file", Path.GetFileName(fileName));
         using var response = await MediaAsync("audio/transcriptions", key, request, 1_000_000, cancellationToken).ConfigureAwait(false);

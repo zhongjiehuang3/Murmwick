@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build the shared catalogue and keep the chat and voice routes in sync."""
+
 import json
 from pathlib import Path
 

@@ -142,12 +142,16 @@ internal static class OpenXmlTables
         }
         var columns = new Columns(widths.Select((width, column) => new Column
         {
-            Min = (uint)column + 1, Max = (uint)column + 1, Width = width, CustomWidth = true
+            Min = (uint)column + 1,
+            Max = (uint)column + 1,
+            Width = width,
+            CustomWidth = true
         }));
         worksheet.Worksheet = widths.Count == 0 ? new Worksheet(data) : new Worksheet(columns, data);
         sheets.Append(new Sheet
         {
-            Id = workbook.GetIdOfPart(worksheet), Name = name,
+            Id = workbook.GetIdOfPart(worksheet),
+            Name = name,
             SheetId = sheets.Elements<Sheet>().Select(sheet => sheet.SheetId!.Value).DefaultIfEmpty().Max() + 1
         });
         worksheet.Worksheet.Save();

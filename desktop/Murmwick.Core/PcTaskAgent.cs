@@ -161,7 +161,8 @@ public sealed class PcTaskAgent(ProviderClient client)
             onStep(step);
             history.Add(new
             {
-                type = "function_call_output", call_id = id,
+                type = "function_call_output",
+                call_id = id,
                 output = JsonSerializer.Serialize(new { ok = result.Succeeded, summary = result.Summary, evidence = result.Evidence })
             });
         }
@@ -187,10 +188,14 @@ internal sealed record PcTool(string Name, string Description, (string Name, str
 {
     public object Definition() => new
     {
-        type = "function", name = Name, description = Description, strict = true,
+        type = "function",
+        name = Name,
+        description = Description,
+        strict = true,
         parameters = new
         {
-            type = "object", additionalProperties = false,
+            type = "object",
+            additionalProperties = false,
             properties = Arguments.ToDictionary(arg => arg.Name, arg => new { type = arg.Type, description = arg.Description }),
             required = Arguments.Select(arg => arg.Name).ToArray()
         }

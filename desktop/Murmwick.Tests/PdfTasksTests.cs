@@ -43,7 +43,7 @@ public sealed class PdfTasksTests
         Assert.Null(PdfRequests.Parse("打开任务管理器", history));
 
         var previous = Turn("演示会计对账随便举例", "", PdfRequests.DocumentModel) with
-            { GeneratedPdf = @"C:\Users\Test\Desktop\对账.pdf" };
+        { GeneratedPdf = @"C:\Users\Test\Desktop\对账.pdf" };
         var retrieve = PdfRequests.Parse("我让你放在电脑上不行吗？", [.. history, previous]);
         Assert.Equal(previous.GeneratedPdf, retrieve?.PreviousFile);
         var moved = PdfRequests.Parse("把它存到下载文件夹", [.. history, previous]);
@@ -77,7 +77,7 @@ public sealed class PdfTasksTests
         Assert.Contains("49,700.00", request?.Markdown);
 
         var prior = Turn("做一份会计对账演示 PDF", "", PdfRequests.DocumentModel) with
-            { GeneratedPdf = @"C:\Users\Test\Desktop\对账.pdf" };
+        { GeneratedPdf = @"C:\Users\Test\Desktop\对账.pdf" };
         request = PdfRequests.Parse(@"把它存到 C:\Test Folder\新对账.pdf", [prior]);
         Assert.Equal(prior.GeneratedPdf, request?.PreviousFile);
         Assert.Equal(@"C:\Test Folder\新对账.pdf", request?.OutputPath);

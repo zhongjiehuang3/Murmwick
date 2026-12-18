@@ -29,8 +29,15 @@ public sealed class DesktopAccountProfile
 
     public DesktopAccountProfile WithDesktopName(string? name) => new()
     {
-        Email = Email, Model = Model, ApiKey = ApiKey, DisplayName = DisplayName, DesktopDisplayName = ValidName(name),
-        ChatToken = ChatToken, DiagnosticsToken = DiagnosticsToken, MemoryOwner = MemoryOwner, MemoryToken = MemoryToken
+        Email = Email,
+        Model = Model,
+        ApiKey = ApiKey,
+        DisplayName = DisplayName,
+        DesktopDisplayName = ValidName(name),
+        ChatToken = ChatToken,
+        DiagnosticsToken = DiagnosticsToken,
+        MemoryOwner = MemoryOwner,
+        MemoryToken = MemoryToken
     };
 
     [System.Text.Json.Serialization.JsonIgnore]

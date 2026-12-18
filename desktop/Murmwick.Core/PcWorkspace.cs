@@ -55,7 +55,9 @@ public sealed class PcWorkspace
         var path = Folder(folder);
         var options = new EnumerationOptions
         {
-            RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.ReparsePoint
         };
         var matches = new List<string>();
         foreach (var entry in Directory.EnumerateFileSystemEntries(path, "*", options))

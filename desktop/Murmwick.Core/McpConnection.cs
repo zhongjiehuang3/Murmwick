@@ -46,8 +46,10 @@ public sealed class McpConnection : IAsyncDisposable
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", credential);
         var transport = new HttpClientTransport(new HttpClientTransportOptions
         {
-            Endpoint = endpoint, TransportMode = HttpTransportMode.StreamableHttp,
-            EnableStandaloneGetStream = false, MaxReconnectionAttempts = 0
+            Endpoint = endpoint,
+            TransportMode = HttpTransportMode.StreamableHttp,
+            EnableStandaloneGetStream = false,
+            MaxReconnectionAttempts = 0
         }, http, ownsHttpClient: true);
         McpClient? client = null;
         try

@@ -538,7 +538,7 @@ public sealed class DesktopTests : IDisposable
         var store = Store;
         using var local = new Stub((request, body) =>
         {
-            if (request.RequestUri!.AbsolutePath=="/api/tags") return Reply("application/json", """{"models":[{"name":"local-test"}]}""");
+            if (request.RequestUri!.AbsolutePath == "/api/tags") return Reply("application/json", """{"models":[{"name":"local-test"}]}""");
             Assert.Equal("http://127.0.0.1:11434/api/chat", request.RequestUri!.AbsoluteUri);
             Assert.Null(request.Headers.Authorization);
             Assert.Contains("What is a journal entry?", body);
@@ -554,24 +554,24 @@ public sealed class DesktopTests : IDisposable
         var turn = await engine.SendAsync("chat", "What is a journal entry?", null, settings,
             new ChatOptions(Provider.Automatic), _ => { }, _ => { }, default);
         Assert.Equal("Saved.", turn.Reply);
-        await engine.SendAsync("chat","remember that I prefer local replies",null,settings,
-            new ChatOptions(Provider.Automatic),_ => { },_ => { },default);
+        await engine.SendAsync("chat", "remember that I prefer local replies", null, settings,
+            new ChatOptions(Provider.Automatic), _ => { }, _ => { }, default);
         Assert.Equal("I prefer local replies", Assert.Single(Store.Memories()).Text);
     }
 
     [Fact]
     public async Task AutomaticRoutingSkipsAnOldOllamaModelWhenQwenIsRunning()
     {
-        using var local = new Stub((request, _) => request.RequestUri!.AbsolutePath=="/api/tags"
+        using var local = new Stub((request, _) => request.RequestUri!.AbsolutePath == "/api/tags"
             ? Reply("application/json", """{"models":[]}""")
             : Reply("application/json", """{"data":[{"id":"qwen2.5-0.5b-instruct"}]}"""));
-        using var remote = new Stub((_,_)=>throw new InvalidOperationException("Unexpected remote discovery."));
-        using var provider = new ProviderClient(remote,local);
-        var engine = new ChatEngine(Store,new FakeCredentials(),provider);
-        var settings = new Preferences { OllamaModel="removed-model" };
-        var route = await engine.ResolveAsync(settings,new(Provider.Automatic),"Hello",null,default);
-        Assert.Equal("qwen2.5-0.5b-instruct",route.Model);
-        Assert.Equal("127.0.0.1",route.Endpoint.Host);
+        using var remote = new Stub((_, _) => throw new InvalidOperationException("Unexpected remote discovery."));
+        using var provider = new ProviderClient(remote, local);
+        var engine = new ChatEngine(Store, new FakeCredentials(), provider);
+        var settings = new Preferences { OllamaModel = "removed-model" };
+        var route = await engine.ResolveAsync(settings, new(Provider.Automatic), "Hello", null, default);
+        Assert.Equal("qwen2.5-0.5b-instruct", route.Model);
+        Assert.Equal("127.0.0.1", route.Endpoint.Host);
     }
 
     [Fact]

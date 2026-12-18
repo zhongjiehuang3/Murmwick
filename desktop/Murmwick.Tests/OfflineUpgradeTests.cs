@@ -34,7 +34,7 @@ public class OfflineUpgradeTests
             {
                 Assert.Equal(5, request.Headers.Range!.Ranges.Single().From);
                 var response = new HttpResponseMessage(honorsRange ? HttpStatusCode.PartialContent : HttpStatusCode.OK)
-                    { Content = new ByteArrayContent(honorsRange ? content[5..] : content) };
+                { Content = new ByteArrayContent(honorsRange ? content[5..] : content) };
                 if (honorsRange) response.Content.Headers.ContentRange = new ContentRangeHeaderValue(5, content.Length - 1, content.Length);
                 return response;
             }));
@@ -60,7 +60,7 @@ public class OfflineUpgradeTests
             using var http = new HttpClient(new Handler(_ =>
             {
                 var response = new HttpResponseMessage(badHash ? HttpStatusCode.OK : HttpStatusCode.PartialContent)
-                    { Content = new ByteArrayContent([2, 3]) };
+                { Content = new ByteArrayContent([2, 3]) };
                 if (!badHash) response.Content.Headers.ContentRange = new ContentRangeHeaderValue(2, 3, 4);
                 return response;
             }));

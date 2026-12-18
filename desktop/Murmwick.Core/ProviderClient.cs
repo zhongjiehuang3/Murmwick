@@ -62,7 +62,9 @@ public sealed partial class ProviderClient : IDisposable
     {
         var body = new Dictionary<string, object?>
         {
-            ["model"] = chat.Route.Model, ["stream"] = true, ["store"] = false,
+            ["model"] = chat.Route.Model,
+            ["stream"] = true,
+            ["store"] = false,
             ["instructions"] = chat.Instructions,
             ["input"] = chat.Inputs.Select(input => new
             {
@@ -100,7 +102,8 @@ public sealed partial class ProviderClient : IDisposable
     {
         var body = new Dictionary<string, object?>
         {
-            ["model"] = chat.Route.Model, ["stream"] = true,
+            ["model"] = chat.Route.Model,
+            ["stream"] = true,
             ["messages"] = new[] { new ChatInput("system", chat.Instructions) }.Concat(chat.Inputs).Select(input =>
             {
                 var message = new Dictionary<string, object> { ["role"] = input.Role, ["content"] = WithTextFile(input) };
@@ -116,7 +119,8 @@ public sealed partial class ProviderClient : IDisposable
     {
         var body = new Dictionary<string, object?>
         {
-            ["model"] = chat.Route.Model, ["stream"] = true,
+            ["model"] = chat.Route.Model,
+            ["stream"] = true,
             ["messages"] = new[] { new ChatInput("system", chat.Instructions) }.Concat(chat.Inputs).Select(input => new
             {
                 role = input.Role,

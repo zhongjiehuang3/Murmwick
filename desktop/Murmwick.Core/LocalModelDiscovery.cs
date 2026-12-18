@@ -28,7 +28,7 @@ public sealed partial class ProviderClient
             endpoint = standard;
             compatible = await InstalledModelAsync(endpoint + "models", "data", "id", "", token).ConfigureAwait(false);
         }
-        return compatible is null ? available : available with { CompatibleEndpoint=endpoint, CompatibleModel=compatible };
+        return compatible is null ? available : available with { CompatibleEndpoint = endpoint, CompatibleModel = compatible };
     }
 
     private async Task<string?> InstalledModelAsync(string uri, string list, string field, string preferred, CancellationToken token)
@@ -37,20 +37,20 @@ public sealed partial class ProviderClient
         timeout.CancelAfter(TimeSpan.FromSeconds(2));
         try
         {
-            using var response = await local.GetAsync(uri,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false);
+            using var response = await local.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) return null;
-            await response.Content.LoadIntoBufferAsync(64 * 1024,timeout.Token).ConfigureAwait(false);
+            await response.Content.LoadIntoBufferAsync(64 * 1024, timeout.Token).ConfigureAwait(false);
             var json = await response.Content.ReadFromJsonAsync<JsonElement>(timeout.Token).ConfigureAwait(false);
-            if (!json.TryGetProperty(list,out var items) || items.ValueKind!=JsonValueKind.Array) return null;
+            if (!json.TryGetProperty(list, out var items) || items.ValueKind != JsonValueKind.Array) return null;
             string? qwen = null;
             foreach (var item in items.EnumerateArray())
             {
-                if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty(field,out var id) || id.ValueKind != JsonValueKind.String ||
-                    id.GetString() is not { Length: >0 and <=160 } name || name.Contains("cloud",StringComparison.OrdinalIgnoreCase)) continue;
-                if (preferred.Length>0 && (name.Equals(preferred,StringComparison.OrdinalIgnoreCase) ||
-                    name.Equals(preferred+":latest",StringComparison.OrdinalIgnoreCase))) return name;
-                if (name.StartsWith("qwen",StringComparison.OrdinalIgnoreCase) &&
-                    !name.Contains("embed",StringComparison.OrdinalIgnoreCase) && !name.Contains("rerank",StringComparison.OrdinalIgnoreCase))
+                if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty(field, out var id) || id.ValueKind != JsonValueKind.String ||
+                    id.GetString() is not { Length: > 0 and <= 160 } name || name.Contains("cloud", StringComparison.OrdinalIgnoreCase)) continue;
+                if (preferred.Length > 0 && (name.Equals(preferred, StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals(preferred + ":latest", StringComparison.OrdinalIgnoreCase))) return name;
+                if (name.StartsWith("qwen", StringComparison.OrdinalIgnoreCase) &&
+                    !name.Contains("embed", StringComparison.OrdinalIgnoreCase) && !name.Contains("rerank", StringComparison.OrdinalIgnoreCase))
                     qwen ??= name;
             }
             return qwen;

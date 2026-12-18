@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check the final WAR, including the embedded copies used by the source viewer."""
+
 from pathlib import Path
 import sys
 from zipfile import ZipFile
@@ -22,9 +23,11 @@ def check(artifact):
         names = archive.namelist()
         if len(names) != len(set(names)):
             raise SystemExit("Duplicate entries in WAR")
-        embedded = {n[len(PREFIX):] for n in names if n.startswith(PREFIX) and not n.endswith("/")}
+        embedded = {n[len(PREFIX) :] for n in names if n.startswith(PREFIX) and not n.endswith("/")}
         if not files or embedded != files.keys():
-            raise SystemExit(f"Unexpected source inventory in WAR: {sorted(embedded ^ files.keys())}")
+            raise SystemExit(
+                f"Unexpected source inventory in WAR: {sorted(embedded ^ files.keys())}"
+            )
         stale = []
         for name, source in files.items():
             expected = source.read_bytes()

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Read-only checks for a Murmwick release on either production application host."""
+
 import argparse
 import hashlib
 import json
@@ -28,32 +29,55 @@ def digest(path):
 def check_pins(candidate):
     monitor = json.loads((CLUSTER / "single-database/monitor.json").read_bytes())
     proof = Path(monitor["capacityValidationFile"]).read_bytes()
-    require(hashlib.sha256(proof).hexdigest() == monitor["capacityValidationSha256"],
-            "Capacity review digest mismatch.")
+    require(
+        hashlib.sha256(proof).hexdigest() == monitor["capacityValidationSha256"],
+        "Capacity review digest mismatch.",
+    )
     pins = monitor["capacityArtifacts"]
     review = json.loads(proof)
-    require(review["status"] == "PASS" and review["artifacts"] == pins,
-            "Capacity review and monitor disagree.")
+    require(
+        review["status"] == "PASS" and review["artifacts"] == pins,
+        "Capacity review and monitor disagree.",
+    )
     for name, expected in pins.items():
         path = Path(name)
-        require(not path.is_symlink() and digest(path) == expected, f"Unexpected active artifact: {name}")
-    require(pins[str(WAR)] == candidate,
-            "Stop before installation. The candidate WAR requires a capacity release review on server 2.")
+        require(
+            not path.is_symlink() and digest(path) == expected,
+            f"Unexpected active artifact: {name}",
+        )
+    require(
+        pins[str(WAR)] == candidate,
+        "Stop before installation. The candidate WAR requires a capacity release review on server 2.",
+    )
     print(f"All {len(pins)} monitored artifacts and the candidate digest match the release review.")
 
 
 def get(app, path):
     host = f"{app}.zhongjiehuang.com"
-    raw = subprocess.check_output([
-        "curl", "--disable", "--fail", "--silent", "--show-error", "--max-time", "15",
-        "--noproxy", "*", "--resolve", f"{host}:443:127.0.0.1", f"https://{host}/api/{path}"
-    ])
+    raw = subprocess.check_output(
+        [
+            "curl",
+            "--disable",
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--max-time",
+            "15",
+            "--noproxy",
+            "*",
+            "--resolve",
+            f"{host}:443:127.0.0.1",
+            f"https://{host}/api/{path}",
+        ]
+    )
     return json.loads(raw)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidate-sha256", help="Check a staged digest on server 2 before deployment")
+    parser.add_argument(
+        "--candidate-sha256", help="Check a staged digest on server 2 before deployment"
+    )
     args = parser.parse_args()
     config = json.loads((CLUSTER / "entry-formal.json").read_bytes())
     node = config["nodeId"]

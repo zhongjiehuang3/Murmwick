@@ -47,13 +47,15 @@ The source viewer exposes 29 actual Java and JavaScript files with SHA-256 finge
 
 ## Build and test
 
-Requirements: JDK 17+, Python 3, Maven 3.9+ and Node.js 20+ for frontend tests. The build helper can use an installed PyCharm JBR and the included Maven distribution.
+Run the web build from the repository root with JDK 17+, Python 3, Maven 3.9+ and Node.js 20+. The script can also use a local PyCharm JBR and the bundled Maven distribution.
 
 ```sh
 ./scripts/build.sh
 ```
 
-The script regenerates the model catalog, runs the JavaScript and Java test suites, and builds `target/murmwick.war`. The JavaScript results appear in the terminal and Maven records the Java results in `target/surefire-reports/`. The last step checks the packaged browser scripts and embedded Java and JavaScript sources against the checkout. Run `python3 -B scripts/check-war.py` to repeat that check without rebuilding. An optional argument selects another WAR.
+The script builds the runtime catalogue from the [reviewed model data](research/official-models.json), runs the JavaScript and Java tests, builds `target/murmwick.war` and compares the packaged browser scripts and embedded sources with the checkout. JavaScript results appear in the terminal. Java reports are in `target/surefire-reports/`.
+
+Run `python3 -B scripts/check-war.py` to check an existing WAR. An optional argument selects another archive. For the portable desktop tests, run `dotnet test Murmwick.Tests/Murmwick.Tests.csproj -c Release` from `desktop/` using the SDK in [`global.json`](desktop/global.json). See the [desktop guide](desktop/README.md) for Windows packaging.
 
 ## Deployment and transactions
 
@@ -93,6 +95,8 @@ Health: `GET /api/health`. JSON endpoints `POST /api/run`, `POST /api/batch` and
 
 ## Repository contents
 
+See the [model catalogue review](docs/flagship-model-review.md) and [Tomcat reverse proxy security guide](docs/tomcat-proxy-security.md).
+
 | Path | Purpose |
 | --- | --- |
 | `src/main/java/com/murmwick/` | Servlets, provider protocols, streaming, media, batches, realtime voice, parameter validation and source access |
@@ -118,7 +122,6 @@ Account file content and metadata live in the shared MySQL-backed storage. Quota
 The private `/var/lib/codex-validation/app-config/murmwick.properties` accepts `server.id=1` or `server.id=2` and `public.origins` as a comma-separated list of one or two exact HTTP(S) origins, without trailing slashes or paths. `GET api/server` returns only the numeric server ID and disables caching; missing or invalid identity configuration returns 503. HTTP actions and WebSocket handshakes use the same explicit origin allowlist. `MURMWICK_SERVER_ID` and `MURMWICK_PUBLIC_ORIGINS` are equivalent deployment environment overrides; the existing single-origin setting remains supported.
 
 File lists are paginated with `page` and `pageSize` (maximum 100); responses include `page`, `pageSize`, `total`, `hasNext`, and the account-wide `used`/`quota` bytes, including trash and durable pending reservations. Pending uploads have a separate paginated list and explicit cancellation control.
-
 
 ## Identifier reuse
 

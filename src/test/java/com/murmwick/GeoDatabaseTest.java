@@ -4,9 +4,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
-@EnabledIfEnvironmentVariable(named="MURMWICK_GEOIP_DB", matches=".+")
+@EnabledIfEnvironmentVariable(named = "MURMWICK_GEOIP_DB", matches = ".+")
 class GeoDatabaseTest {
-    @Test void databaseCanLookUpKnownIpsAndFailsClosedForUnknown() {
+    @Test
+    void databaseCanLookUpKnownIpsAndFailsClosedForUnknown() {
         assertEquals("US", GeoCountry.forRequest("127.0.0.1", "8.8.8.8"));
         assertEquals("CN", GeoCountry.forRequest("127.0.0.1", "223.5.5.5"));
         assertEquals("HK", GeoCountry.forRequest("127.0.0.1", "202.181.243.1"));

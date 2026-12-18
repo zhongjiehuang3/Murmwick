@@ -71,27 +71,27 @@ public sealed record WorkbookLesson(string Revision, IReadOnlyList<LessonStep> S
                   $"For product {product}, this exercise assumes no opening or closing work in progress. In a factory with unfinished units, reconcile their share before calculating finished cost."),
                 L("每件完工产品的成本是多少元？保留两位小数。", "What is the cost of one finished unit, rounded to cents?"),
                 L("完整成本 ÷ 完工数量。小计可能缺人工或共同费用。", "Divide full cost by finished units. A subtotal may omit labor or overhead."),
-                [Cell("Cost detail", finished, 7, L("完整成本","Full cost"), true), Cell("Cost detail", finished, 3, L("完工数量","Finished units"), true)],
+                [Cell("Cost detail", finished, 7, L("完整成本", "Full cost"), true), Cell("Cost detail", finished, 3, L("完工数量", "Finished units"), true)],
                 Money(Num(finished, 7)!.Value / Num(finished, 3)!.Value)));
         }
         var flags = sheets["Review"].Rows.Skip(1).ToArray();
-        steps.Add(new(L("交表前查差错","Review before handoff"),
+        steps.Add(new(L("交表前查差错", "Review before handoff"),
             L("打开 Review 核对缺单、冲突和未分配金额。仓库补领退料记录，车间补工时产量，财务核对工资和费用。每一行是一条待复核项。",
               "Check Review for missing records, conflicts and unallocated costs. Ask the warehouse for issues, production for hours and output, and finance for wages and expenses. Each row is one check."),
             L("这本工作簿还有多少条待复核项？", "How many issues still need review?"),
             L("从表头下面开始数记录。没有记录时填 0。", "Count the records below the heading. An empty review sheet means zero."),
-            flags.Length == 0 ? [new("Review!A1:B1", L("来源与检查项","Source and check"), L("仅表头","Header only"), true)] :
+            flags.Length == 0 ? [new("Review!A1:B1", L("来源与检查项", "Source and check"), L("仅表头", "Header only"), true)] :
             [Cell("Review", flags[0], 0, L("首条来源","First source"), true), Cell("Review", flags[0], 1, L("应核对","Check")),
              new($"Review!A2:A{flags[^1].Number}", L("待复核行","Review rows"), $"2 … {flags[^1].Number}", true)], flags.Length));
         // Transfer exercise uses explicitly hypothetical quantities, never writes them to the source workbook.
         decimal rate = material is null ? 8 : Math.Abs(Num(material, 2)!.Value);
         int increment = 1 + (studyDay?.DayNumber ?? 2) % 17;
         decimal quantity = (material is null ? 12 : Math.Abs(Num(material, 1)!.Value)) + increment;
-        var review = new LessonStep(L("隔天复习 · 换一笔领料","Daily review · a new material issue"),
+        var review = new LessonStep(L("隔天复习 · 换一笔领料", "Daily review · a new material issue"),
             L("这是新一批模拟单据。数量已经换过，请独立核算。", "This is a simulated new batch with a different quantity. Work it out independently."),
-            L("这次领料要归集多少元？","What material amount should be charged this time?"),
-            L("把新领料数量乘以单价。","Multiply the new issue quantity by the unit price."),
-            [new("B2", L("模拟领料数量","Practice quantity"), F(quantity), true), new("C2", L("模拟单价","Practice price"), F(rate), true)], Money(quantity * rate));
+            L("这次领料要归集多少元？", "What material amount should be charged this time?"),
+            L("把新领料数量乘以单价。", "Multiply the new issue quantity by the unit price."),
+            [new("B2", L("模拟领料数量", "Practice quantity"), F(quantity), true), new("C2", L("模拟单价", "Practice price"), F(rate), true)], Money(quantity * rate));
         LessonCell WithSource(LessonCell cell)
         {
             int split = cell.Address.IndexOf('!');
@@ -123,7 +123,7 @@ public sealed record WorkbookLesson(string Revision, IReadOnlyList<LessonStep> S
         string value = match.Groups[1].Value;
         if (decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var number)) return number;
         bool negative = value.StartsWith('负');
-        string[] parts = value.TrimStart('负').Replace('两','二').Replace('〇','零').Split('点');
+        string[] parts = value.TrimStart('负').Replace('两', '二').Replace('〇', '零').Split('点');
         if (parts.Length > 2 || value.Length > 24) return null;
         const string digits = "零一二三四五六七八九";
         decimal total = 0, section = 0, digit = 0;

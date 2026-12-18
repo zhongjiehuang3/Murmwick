@@ -53,7 +53,8 @@ public sealed class DesktopDiagnostic : IDisposable
         };
         internal static readonly Channel<PendingEntry> Pending = Channel.CreateBounded<PendingEntry>(new BoundedChannelOptions(48)
         {
-            SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest
+            SingleReader = true,
+            FullMode = BoundedChannelFullMode.DropOldest
         });
 
         static Sender() => _ = Task.Run(SendAsync);

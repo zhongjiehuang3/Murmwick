@@ -81,7 +81,7 @@ public sealed partial class LocalStore
         if (string.IsNullOrWhiteSpace(owner)) throw new ArgumentException("Missing memory owner.");
         using var db = Open();
         using var transaction = db.BeginTransaction(deferred: change is null);
-        using var query = Command(db, "SELECT content FROM account_memory WHERE owner=$owner", transaction, ("$owner",owner));
+        using var query = Command(db, "SELECT content FROM account_memory WHERE owner=$owner", transaction, ("$owner", owner));
         var state = query.ExecuteScalar() is string json ? JsonSerializer.Deserialize<AccountMemory>(json)! : new AccountMemory();
         if (change is not null)
         {
@@ -89,7 +89,7 @@ public sealed partial class LocalStore
             using var write = Command(db, """
                 INSERT INTO account_memory(owner,content) VALUES($owner,$content)
                 ON CONFLICT(owner) DO UPDATE SET content=excluded.content
-                """, transaction, ("$owner",owner), ("$content",JsonSerializer.Serialize(state)));
+                """, transaction, ("$owner", owner), ("$content", JsonSerializer.Serialize(state)));
             write.ExecuteNonQuery();
         }
         transaction.Commit();
@@ -100,25 +100,25 @@ public sealed partial class LocalStore
         AccessAccountNotes(owner, state => state.Pending.RemoveAll(edit => edit.Conflict));
 
     public void ChangeAccountNote(string owner, string id, string? text) =>
-        AccessAccountNotes(owner, state => state.Change(id,text));
+        AccessAccountNotes(owner, state => state.Change(id, text));
 }
 
 public sealed class AccountMemorySync(LocalStore store, HttpClient? transport = null)
 {
     private static readonly HttpClient DefaultClient = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
-        { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 64 * 1024 };
+    { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 64 * 1024 };
     private static readonly Uri Endpoint = new(DesktopAccountClient.Website, "api/desktop-connection");
 
     private async Task<MemorySnapshot> Request(DesktopAccountProfile profile, object body, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint) { Content = JsonContent.Create(body) };
-        request.Headers.Authorization = new("Bearer",profile.MemoryToken);
-        request.Headers.Add("X-Murmwick-Client","desktop");
-        using var response = await (transport ?? DefaultClient).SendAsync(request,token).ConfigureAwait(false);
+        request.Headers.Authorization = new("Bearer", profile.MemoryToken);
+        request.Headers.Add("X-Murmwick-Client", "desktop");
+        using var response = await (transport ?? DefaultClient).SendAsync(request, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var state = await response.Content.ReadFromJsonAsync<MemorySnapshot>(token).ConfigureAwait(false);
         if (state is null || state.Owner != profile.MemoryOwner || state.Revision < 0 || state.Memories is null ||
-            state.Memories.Count > 50 || state.Memories.Any(n => n is null || !Guid.TryParseExact(n.Id,"D",out _) ||
+            state.Memories.Count > 50 || state.Memories.Any(n => n is null || !Guid.TryParseExact(n.Id, "D", out _) ||
                 n.Text is not { Length: > 0 and <= 120 }) || state.Memories.DistinctBy(n => n.Id).Count() != state.Memories.Count)
             throw new InvalidDataException("Invalid memory snapshot.");
         return state;
@@ -126,62 +126,65 @@ public sealed class AccountMemorySync(LocalStore store, HttpClient? transport = 
 
     private static async Task<FileStream> AcquireAsync(string path, CancellationToken token)
     {
-        for (int attempt=0;;attempt++)
+        for (int attempt = 0; ; attempt++)
         {
             token.ThrowIfCancellationRequested();
-            try { return new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None); }
-            catch (IOException) when (attempt<30) { await Task.Delay(150,token).ConfigureAwait(false); }
+            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) when (attempt < 30) { await Task.Delay(150, token).ConfigureAwait(false); }
         }
     }
 
     public async Task SyncAsync(DesktopAccountProfile profile, CancellationToken token, bool? enabled = null)
     {
         if (profile.MemoryOwner is not { } owner || profile.MemoryToken is null) return;
-        if (!Guid.TryParseExact(owner,"D",out var ownerId)) throw new InvalidDataException("Invalid memory owner.");
-        string lockPath = Path.Combine(store.DirectoryPath,"memory-" + ownerId.ToString("N") + ".lock");
-        using var lease = await AcquireAsync(lockPath,token).ConfigureAwait(false);
-        var remote = await Request(profile,new { action="read" },token).ConfigureAwait(false);
+        if (!Guid.TryParseExact(owner, "D", out var ownerId)) throw new InvalidDataException("Invalid memory owner.");
+        string lockPath = Path.Combine(store.DirectoryPath, "memory-" + ownerId.ToString("N") + ".lock");
+        using var lease = await AcquireAsync(lockPath, token).ConfigureAwait(false);
+        var remote = await Request(profile, new { action = "read" }, token).ConfigureAwait(false);
         if (enabled is bool value && value != remote.Enabled)
-            remote = await Request(profile,new { action="enabled",revision=remote.Revision,enabled=value },token).ConfigureAwait(false);
-        for (int i=0;i<=50;i++)
+            remote = await Request(profile, new { action = "enabled", revision = remote.Revision, enabled = value }, token).ConfigureAwait(false);
+        for (int i = 0; i <= 50; i++)
         {
             MemoryEdit? sent = null;
-            store.AccessAccountNotes(owner,state =>
+            store.AccessAccountNotes(owner, state =>
             {
                 state.Merge(remote);
                 if (state.Remote?.Revision != remote.Revision) return;
                 var next = state.Pending.FirstOrDefault(e => !e.Conflict && (remote.Enabled || e.After is null));
                 if (next is null) return;
-                sent = next with { SentAt=remote.Revision };
+                sent = next with { SentAt = remote.Revision };
                 state.Pending[state.Pending.IndexOf(next)] = sent;
             });
             if (sent is null) return;
-            object body = sent.After is null ? new { action="delete",revision=remote.Revision,id=sent.Id }
-                : new { action=sent.Before is null ? "add" : "edit",revision=remote.Revision,id=sent.Id,text=sent.After };
+            object body = sent.After is null ? new { action = "delete", revision = remote.Revision, id = sent.Id }
+                : new { action = sent.Before is null ? "add" : "edit", revision = remote.Revision, id = sent.Id, text = sent.After };
             try
             {
-                remote = await Request(profile,body,token).ConfigureAwait(false);
-                store.AccessAccountNotes(owner,state => state.Merge(remote,sent));
+                remote = await Request(profile, body, token).ConfigureAwait(false);
+                store.AccessAccountNotes(owner, state => state.Merge(remote, sent));
             }
             catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge)
             {
-                store.AccessAccountNotes(owner,state => {
+                store.AccessAccountNotes(owner, state =>
+                {
                     int index = state.Pending.IndexOf(sent);
-                    if (index >= 0) state.Pending[index] = sent with { Conflict=true };
+                    if (index >= 0) state.Pending[index] = sent with { Conflict = true };
                 });
             }
             catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound)
             {
                 // The server rejected this revision. Nothing from this request was committed.
-                store.AccessAccountNotes(owner,state => {
+                store.AccessAccountNotes(owner, state =>
+                {
                     int index = state.Pending.IndexOf(sent);
-                    if (index >= 0) state.Pending[index] = sent with { SentAt=null };
+                    if (index >= 0) state.Pending[index] = sent with { SentAt = null };
                 });
-                var fresh = await Request(profile,new { action="read" },token).ConfigureAwait(false);
+                var fresh = await Request(profile, new { action = "read" }, token).ConfigureAwait(false);
                 if (fresh.Revision == remote.Revision)
-                    store.AccessAccountNotes(owner,state => {
-                        int index = state.Pending.FindIndex(n => n.Id==sent.Id && n.After==sent.After);
-                        if (index>=0) state.Pending[index]=state.Pending[index] with { Conflict=true };
+                    store.AccessAccountNotes(owner, state =>
+                    {
+                        int index = state.Pending.FindIndex(n => n.Id == sent.Id && n.After == sent.After);
+                        if (index >= 0) state.Pending[index] = state.Pending[index] with { Conflict = true };
                     });
                 remote = fresh;
             }

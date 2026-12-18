@@ -25,9 +25,16 @@ final class DesktopDiagnosticsTest {
 
     @Test
     void acceptsDiagnosticFieldsAndRejectsPromptAndPathContent() {
-        var input = ModelGateway.JSON.createObjectNode().put("operation", "pdf_recycle")
-            .put("state", "failed").put("code", "0x80070005").put("windowsBuild", 19045)
-            .put("id", "00112233445566778899aabbccddeeff").put("version", "0.2.14").put("elapsedMs", 150);
+        var input =
+                ModelGateway.JSON
+                        .createObjectNode()
+                        .put("operation", "pdf_recycle")
+                        .put("state", "failed")
+                        .put("code", "0x80070005")
+                        .put("windowsBuild", 19045)
+                        .put("id", "00112233445566778899aabbccddeeff")
+                        .put("version", "0.2.14")
+                        .put("elapsedMs", 150);
         assertEquals(input, DesktopDiagnosticsServlet.event(input));
         input.put("prompt", "test prompt");
         assertNull(DesktopDiagnosticsServlet.event(input));

@@ -21,7 +21,7 @@ public sealed class QwenDownload
         new("https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/" + FileName)
     ];
     private static readonly HttpClient Client = new(new HttpClientHandler { UseCookies = false })
-        { Timeout = Timeout.InfiniteTimeSpan };
+    { Timeout = Timeout.InfiniteTimeSpan };
     private readonly string folder;
     public string ModelPath => Path.Combine(folder, FileName);
     public bool IsInstalled => File.Exists(ModelPath) && new FileInfo(ModelPath).Length == Bytes;

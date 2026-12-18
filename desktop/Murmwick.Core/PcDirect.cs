@@ -37,7 +37,8 @@ public static class PcDirect
             var paths = transfer.Groups["path"].Captures;
             return Action(verb is "复制" or "拷贝" or "copy" ? "copy_file" : "move_file", new
             {
-                path = paths[0].Value, destination = paths[1].Value
+                path = paths[0].Value,
+                destination = paths[1].Value
             });
         }
         if (FileGoal.Match(text) is { Success: true } file)

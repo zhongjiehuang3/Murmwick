@@ -11,16 +11,28 @@ import jakarta.servlet.http.*;
 import org.junit.jupiter.api.Test;
 
 class RegionAccessTest {
-    @Test void operationalEndpointsReachTheirOwnHealthAndBearerChecksWithoutGeoLookup()throws Exception{
-        for(String path:new String[]{"/health","/server","/cluster-health","/internal/recovery-ready"}){
-            HttpServletRequest req=mock(HttpServletRequest.class);HttpServletResponse res=mock(HttpServletResponse.class);FilterChain chain=mock(FilterChain.class);
-            when(req.getMethod()).thenReturn("GET");when(req.getServletPath()).thenReturn("/api");when(req.getPathInfo()).thenReturn(path);
-            new SecurityFilter(()->null).doFilter(req,res,chain);
-            verify(chain).doFilter(req,res);verify(req,never()).getSession(anyBoolean());
+    @Test
+    void operationalEndpointsReachTheirOwnHealthAndBearerChecksWithoutGeoLookup() throws Exception {
+        for (String path :
+                new String[] {
+                    "/health", "/server", "/cluster-health", "/internal/recovery-ready"
+                }) {
+            HttpServletRequest req = mock(HttpServletRequest.class);
+            HttpServletResponse res = mock(HttpServletResponse.class);
+            FilterChain chain = mock(FilterChain.class);
+            when(req.getMethod()).thenReturn("GET");
+            when(req.getServletPath()).thenReturn("/api");
+            when(req.getPathInfo()).thenReturn(path);
+            new SecurityFilter(() -> null).doFilter(req, res, chain);
+            verify(chain).doFilter(req, res);
+            verify(req, never()).getSession(anyBoolean());
         }
     }
-    @Test void regionPolicyFailsClosedAndAllowsVerifiedSession() {
-        for (String code : new String[]{null, "", "XX", " xx ", "CN", "hk", "MO", "invalid"}) assertTrue(RegionAccess.requiresVerification(code));
+
+    @Test
+    void regionPolicyFailsClosedAndAllowsVerifiedSession() {
+        for (String code : new String[] {null, "", "XX", " xx ", "CN", "hk", "MO", "invalid"})
+            assertTrue(RegionAccess.requiresVerification(code));
         assertFalse(RegionAccess.requiresVerification("GB"));
         assertFalse(RegionAccess.requiresVerification("US"));
         HttpSession session = mock(HttpSession.class);
@@ -28,16 +40,32 @@ class RegionAccessTest {
         when(session.getAttribute(RegionAccess.VERIFIED)).thenReturn(true);
         assertTrue(RegionAccess.allowed("CN", session));
     }
-    @Test void forgedForwardedIpFromNonLoopbackIsIgnored() {
+
+    @Test
+    void forgedForwardedIpFromNonLoopbackIsIgnored() {
         assertNull(GeoCountry.forRequest("203.0.113.2", "8.8.8.8"));
         assertNull(GeoCountry.forRequest("127.0.0.1", "8.8.8.8, 1.1.1.1"));
     }
-    @Test void unknownLocationGateRejectsWrongPasswordAndAcceptsCorrectPassword() throws Exception {
-        Map<String,Object> attributes = new HashMap<>();
+
+    @Test
+    void unknownLocationGateRejectsWrongPasswordAndAcceptsCorrectPassword() throws Exception {
+        Map<String, Object> attributes = new HashMap<>();
         HttpSession session = mock(HttpSession.class);
         when(session.getAttribute(anyString())).thenAnswer(i -> attributes.get(i.getArgument(0)));
-        doAnswer(i -> { attributes.put(i.getArgument(0), i.getArgument(1)); return null; }).when(session).setAttribute(anyString(), any());
-        doAnswer(i -> { attributes.remove(i.getArgument(0)); return null; }).when(session).removeAttribute(anyString());
+        doAnswer(
+                        i -> {
+                            attributes.put(i.getArgument(0), i.getArgument(1));
+                            return null;
+                        })
+                .when(session)
+                .setAttribute(anyString(), any());
+        doAnswer(
+                        i -> {
+                            attributes.remove(i.getArgument(0));
+                            return null;
+                        })
+                .when(session)
+                .removeAttribute(anyString());
         HttpServletRequest req = mock(HttpServletRequest.class);
         HttpServletResponse res = mock(HttpServletResponse.class);
         FilterChain chain = mock(FilterChain.class);
@@ -82,8 +110,11 @@ class RegionAccessTest {
         assertNull(attributes.get(RegionAccess.TOKEN));
         verify(chain, never()).doFilter(any(), any());
     }
-    @Test void missingPasswordDoesNotSilentlyAllowAccess() throws Exception {
-        HttpServletRequest req = mock(HttpServletRequest.class); HttpServletResponse res = mock(HttpServletResponse.class);
+
+    @Test
+    void missingPasswordDoesNotSilentlyAllowAccess() throws Exception {
+        HttpServletRequest req = mock(HttpServletRequest.class);
+        HttpServletResponse res = mock(HttpServletResponse.class);
         when(req.getRemoteAddr()).thenReturn("127.0.0.1");
         new SecurityFilter(() -> null).doFilter(req, res, mock(FilterChain.class));
         verify(res).sendError(503, "Tester access is not configured");

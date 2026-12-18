@@ -86,7 +86,10 @@ public sealed partial class LocalStore
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
-            DataSource = path, Mode = mode, Pooling = false, DefaultTimeout = 1
+            DataSource = path,
+            Mode = mode,
+            Pooling = false,
+            DefaultTimeout = 1
         }.ToString());
         try { connection.Open(); }
         catch { connection.Dispose(); throw; }

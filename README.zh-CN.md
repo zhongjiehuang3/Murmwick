@@ -47,13 +47,15 @@ Cookie 设置提供「仅必要」「全部接受」和「自定义」。允许�
 
 ## 构建和测试
 
-需要 JDK 17 以上、Python 3、Maven 3.9 以上和 Node.js 20 以上。构建脚本可使用已安装的 PyCharm JBR 和随项目提供的 Maven。
+在仓库根目录使用 JDK 17 或更高版本、Python 3、Maven 3.9 或更高版本和 Node.js 20 或更高版本。脚本也可使用本机的 PyCharm JBR 和仓库自带的 Maven。
 
 ```sh
 ./scripts/build.sh
 ```
 
-脚本重新生成模型目录、运行 JavaScript 和 Java 测试，生成 `target/murmwick.war`。JavaScript 结果显示在终端，Java 测试报告保存在 `target/surefire-reports/`。最后，脚本核对浏览器脚本和内嵌源码是否与当前工作树一致。可用 `python3 -B scripts/check-war.py` 单独复查，也可传入其他 WAR 路径。
+脚本从[模型目录源文件](research/official-models.json)生成运行时目录，运行 JavaScript 和 Java 测试，构建 `target/murmwick.war`，再核对包内的浏览器脚本和内嵌源码。JavaScript 测试结果显示在终端，Java 测试报告保存在 `target/surefire-reports/`。
+
+单独运行 `python3 -B scripts/check-war.py` 可核验现有 WAR，也可传入其他 WAR 路径。桌面端的可移植测试可在 `desktop/` 下运行 `dotnet test Murmwick.Tests/Murmwick.Tests.csproj -c Release`。SDK 版本见 [`global.json`](desktop/global.json)，Windows 打包步骤见[桌面端说明](desktop/README.zh-CN.md)。
 
 ## 部署与事务
 
@@ -92,6 +94,8 @@ python3 -B scripts/check-release.py --candidate-sha256 "$CANDIDATE_SHA256"
 健康检查使用 `GET /api/health`。`POST /api/run`、`POST /api/batch` 和 `POST /api/check` 需要 `X-Murmwick-Client: web`。可用 `MURMWICK_PUBLIC_ORIGIN` 设置允许的站点来源，不能借此添加第三方 API 目标。
 
 ## 仓库内容
+
+参阅[模型目录审核说明](docs/flagship-model-review.zh-CN.md)和 [Tomcat 反向代理安全说明](docs/tomcat-proxy-security.zh-CN.md)。
 
 | 路径 | 用途 |
 | --- | --- |

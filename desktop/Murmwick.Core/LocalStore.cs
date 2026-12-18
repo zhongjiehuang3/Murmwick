@@ -146,7 +146,7 @@ public sealed partial class LocalStore
     public string? ConversationOwner(string id)
     {
         using var db = Open();
-        using var command = Command(db,"SELECT owner FROM chat_upload WHERE id=$id",values:[("$id",id)]);
+        using var command = Command(db, "SELECT owner FROM chat_upload WHERE id=$id", values: [("$id", id)]);
         return command.ExecuteScalar() as string;
     }
 
@@ -155,9 +155,9 @@ public sealed partial class LocalStore
         using var db = Open();
         using var tx = db.BeginTransaction();
         using var create = Command(db, "INSERT INTO conversations(id,title,updated,project_id) VALUES($id,$title,$now,$project)",
-            tx, ("$id",id), ("$title",title), ("$now",Now()), ("$project",project));
+            tx, ("$id", id), ("$title", title), ("$now", Now()), ("$project", project));
         create.ExecuteNonQuery();
-        using var queue = Command(db,"INSERT INTO chat_upload(id,owner) VALUES($id,$owner)",tx,("$id",id),("$owner",owner));
+        using var queue = Command(db, "INSERT INTO chat_upload(id,owner) VALUES($id,$owner)", tx, ("$id", id), ("$owner", owner));
         queue.ExecuteNonQuery();
         tx.Commit();
     }

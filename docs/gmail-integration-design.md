@@ -64,7 +64,7 @@ security assessment. These requirements must be checked for the actual use.
 
 The prototype reads these values from protected server properties:
 
-```
+```properties
 gmail.oauth.client.id=<Google web client ID>
 gmail.oauth.client.secret=<Google web client secret>
 gmail.oauth.redirect.uri=https://murmwick.zhongjiehuang.com/api/gmail/callback

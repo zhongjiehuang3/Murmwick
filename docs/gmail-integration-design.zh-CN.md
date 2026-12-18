@@ -64,7 +64,7 @@ OAuth 令牌交换是一次性的外部副作用。成功的交流
 
 原型从受保护的服务器属性读取以下值:
 
-```
+```properties
 gmail.oauth.client.id=<Google web client ID>
 gmail.oauth.client.secret=<Google web client secret>
 gmail.oauth.redirect.uri=https://murmwick.zhongjiehuang.com/api/gmail/callback
