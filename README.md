@@ -37,6 +37,10 @@ The connection check only requests the official model list; it does not generate
 
 Start voice from the waveform button. Allow the microphone, then select **Video** to share your camera with OpenAI. Ask about something in the preview and move closer for fine details. **Stop video** keeps voice and the same conversation running. Pausing the microphone leaves video on. Hiding the page stops video. Ending the call releases both devices.
 
+Expand the preview to see a larger view. Use the zoom buttons, double-click, scroll or pinch to zoom from 1× to 4×. Drag to pan. Select the magnification to reset it or press Escape to restore the compact view. These controls affect your preview only. Move the camera closer to show the model a detail.
+
+**Thinking…** appears while Live delegates a request to Astra. The chat shows the final answer as soon as it arrives. If neither participant continues speaking after a hosted answer, Murmwick sends one spoken update in the same session. It does not resubmit the question. Song and object identification depend on the available clues. Try sharing a lyric or a clearer view if the model is unsure.
+
 The [WebRTC connection](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live#share-video) carries audio and video directly to OpenAI. The server exchanges SDP and attaches a control socket for transcripts, delegation and session closure. The camera starts off. If the browser lacks H.264 or cannot gather connection candidates, Murmwick uses the audio-only WebSocket before dispatch. No automatic retry follows a billable attempt. Video has a higher per-minute rate. The model samples frames and can miss brief changes. Earlier frames can remain in the session after sharing stops. Murmwick saves conversation text without recording the camera stream.
 
 ## Privacy and inspectable calls

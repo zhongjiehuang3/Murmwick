@@ -37,6 +37,10 @@ final class RealtimeBridge {
     private int upBytes,downBytes;
     private boolean explanations,webRtc;
     private LiveMaxDelegation liveMax;
+    private String hostedId="", pendingSpeechId="", speechEventId="";
+    private String hostedText="", hostedItem="";
+    private boolean hostedFinal, hostedCommentary;
+    private final Set<String> seenDelegations=new LinkedHashSet<>();
     private boolean requested,ready,closed,failed,webSearch,liveClosing,liveConfirmedClosed,downstreamGone,downstreamUncertain,upstreamSendFailed;
     private final Map<String,List<String>> liveExplanations=new LinkedHashMap<>();
     private final Map<String,Long> liveExplanationOffsets=new LinkedHashMap<>();
@@ -193,7 +197,7 @@ final class RealtimeBridge {
         ObjectNode backend=session.putObject("delegation").put("type","responses").putObject("responses");
         backend.put("model",Catalog.CHAT);
         backend.putObject("reasoning").put("effort",Catalog.find(Catalog.OPEN_PROVIDER,Catalog.CHAT).path("reasoningDefault").asText());
-        backend.put("instructions","Work through the delegated request carefully. Verify calculations against the user's numbers and units. Flag essential uncertainties and give a clear explanation in short spoken sections.");
+        backend.put("instructions","Return the answer for the caller in their language. Lead with the result and state any uncertainty. Work through the delegated request carefully. Verify calculations against the user's numbers and units. Flag essential uncertainties and give a clear explanation in short spoken sections.");
         return event;
     }
     static void applyAccent(ObjectNode session,String accent,boolean transcription){
@@ -393,16 +397,95 @@ final class RealtimeBridge {
         appendInstructions(session,"Your voice model is GPT-Live-1.2 (API model ID "+Catalog.LIVE+"). Its separate Responses backend uses "+Catalog.CHAT+
             ". If asked which model you are, distinguish the voice model from the backend.");
         appendInstructions(session,
-            "Handle greetings, ordinary conversation, and simple questions directly. Generate <|SpawnThinking|> for multi-step reasoning, careful calculations, nontrivial code, or detailed comparisons. Wait for the delegated result before answering that request. Explain the useful result naturally in the user's language. If delegation fails, state that you could not complete the check.");
+            "Handle greetings, ordinary conversation, and simple questions directly. Generate <|SpawnThinking|> for multi-step reasoning, careful calculations, nontrivial code, or detailed comparisons. Start the delegation before promising to check anything. When the result arrives, speak the answer immediately in the user's language without waiting for another turn. An acknowledgement is never the answer. If the check fails or the clues are insufficient, say so and ask for the missing detail. For song or object identification use what you can hear or see directly. Pass useful clues such as lyrics, labels and distinguishing features to the backend when needed. Never invent a match.");
     }
     private void sendLiveReasoning(String id,String status){
-        sendLiveReasoning(id,status,null);
+        sendLiveReasoning(id,status,null,"");
     }
-    private void sendLiveReasoning(String id,String status,JsonNode backend){
+    private void sendLiveReasoning(String id,String status,JsonNode backend,String answer){
         if(!id.matches("[A-Za-z0-9_-]{1,150}"))return;
         ObjectNode event=ModelGateway.JSON.createObjectNode().put("type","murmwick.live_reasoning").put("delegationId",id).put("status",status);
         if(backend!=null)event.set("backend",backend);
+        if(!answer.isBlank())event.put("answer",answer);
         sendDown(event.toString());
+    }
+
+    // The Live response.completed envelope can have an empty output array. Read only
+    // public assistant messages, never reasoning, tool arguments or progress commentary.
+    private static String answerText(String text){
+        if(text.length()>65536)return "";
+        String answer=EXPLANATION_FENCE.matcher(text).replaceAll("").strip();
+        if(answer.contains("```star-")||answer.length()>12000)return "";
+        return answer;
+    }
+    private void collectLiveAnswer(JsonNode event,String type){
+        JsonNode item=event.path("item");
+        if(type.equals("response.output_item.added")||type.equals("response.output_item.done")){
+            hostedCommentary=!"message".equals(item.path("type").asText())
+                ||!"assistant".equals(item.path("role").asText("assistant"))
+                ||"commentary".equals(item.path("phase").asText());
+            if(hostedCommentary){
+                if(!hostedItem.isEmpty()&&hostedItem.equals(item.path("id").asText()))hostedText="";
+                return;
+            }
+            if(!type.equals("response.output_item.done")||!"completed".equals(item.path("status").asText("completed")))return;
+            StringJoiner parts=new StringJoiner("\n");
+            for(JsonNode content:item.path("content"))
+                if("output_text".equals(content.path("type").asText()))parts.add(content.path("text").asText(""));
+            String result=answerText(parts.toString());
+            if(!result.isBlank()){hostedText=result;hostedFinal=true;}
+        }else if(type.equals("response.output_text.done")&&!hostedCommentary&&!hostedFinal){
+            hostedText=answerText(event.path("text").asText(""));
+            hostedItem=event.path("item_id").asText("");
+        }
+    }
+    private void hostedResponse(String id,JsonNode event,String type){
+        if(hostedId.isEmpty()||!hostedId.equals(id))return;
+        collectLiveAnswer(event,type);
+        String status=switch(type){
+            case "response.completed" -> "completed";
+            case "response.failed","response.incomplete" -> "failed";
+            case "response.cancelled" -> "cancelled";
+            default -> "";
+        };
+        if(status.isEmpty())return;
+        String answer=status.equals("completed")?hostedText:"";
+        hostedId=hostedText=hostedItem="";
+        sendLiveReasoning(id,status,null,answer);
+        if(answer.isEmpty()||!ready||liveClosing)return;
+        // Hosted delegation normally speaks on its own. Give it time, then offer
+        // one spoken update only if neither person has continued the conversation.
+        pendingSpeechId=id;
+        CompletableFuture.delayedExecutor(3500,TimeUnit.MILLISECONDS).execute(()->resumeIfQuiet(id,answer));
+    }
+    private synchronized void resumeIfQuiet(String id,String answer){
+        if(!pendingSpeechId.equals(id)||closed||liveClosing||idleEnded||downstreamGone)return;
+        pendingSpeechId="";
+        speechEventId=UUID.randomUUID().toString();
+        sendUp(ModelGateway.JSON.createObjectNode().put("type","session.commentary.append")
+            .put("event_id",speechEventId).putNull("delegation_id")
+            .put("content",LiveMaxDelegation.speakingNotes(answer).get(0)).toString(),true);
+    }
+    private void providerError(JsonNode detail){
+        String code=detail.path("code").asText("");
+        if(code.isBlank()&&"invalid_request_error".equals(detail.path("type").asText()))
+            code="invalid_request_error";
+        if(!code.matches("[a-zA-Z0-9_-]{1,80}"))code="provider_error";
+        String id=detail.path("client_event_id").asText("");
+        // A declined optional spoken update does not invalidate a completed answer.
+        if(ready&&code.equals("invalid_request_error")&&!id.isEmpty()&&id.equals(speechEventId)){
+            speechEventId="";
+            return;
+        }
+        ObjectNode error=ModelGateway.JSON.createObjectNode().put("type","murmwick.error");
+        if(id.matches("[A-Za-z0-9_-]{1,150}"))error.put("client_event_id",id);
+        if(ready&&code.equals("invalid_request_error")&&!id.startsWith("mic_")){
+            error.put("errorCode",code).put("message","本次操作未能完成，语音仍已连接。");
+        }else{
+            error.put("message","实时平台拒绝本次操作（"+code+"）。请检查输入或账户权限。");
+            if(code.equals("responses_validation_failed"))error.put("errorCode",code);
+        }
+        sendDown(error.toString());
     }
 
     private boolean handleLiveMaxEvent(JsonNode event,String type){
@@ -416,7 +499,7 @@ final class RealtimeBridge {
             LiveMaxDelegation.Task previous=liveMax.active;
             LiveMaxDelegation.Task task=liveMax.begin(id,event.path("offset_ms").asLong(-1));
             if(task!=null){
-                if(previous!=null)sendLiveReasoning(previous.id,"cancelled");
+                if(previous!=null&&previous.replyEventId==null)sendLiveReasoning(previous.id,"cancelled");
                 sendLiveReasoning(id,"thinking");
                 scheduleLiveMax(liveMax,task,TimeUnit.MILLISECONDS.toNanos(600));
             }
@@ -426,14 +509,13 @@ final class RealtimeBridge {
         if(task==null||task.replyEventId==null)return false;
         String acknowledgement=task.awaitingCommentary?"session.commentary.appended":"session.thinking.appended";
         if(type.equals(acknowledgement)&&task.replyEventId.equals(event.path("client_event_id").asText())){
-            if(task.awaitingCommentary)publishLiveMax(task);
+            if(task.awaitingCommentary)liveMax.active=null;
             else sendNextLiveMaxUpdate(task);
             return true;
         }
         if(type.equals("error")&&task.replyEventId.equals(event.path("error").path("client_event_id").asText())){
-            liveMax.active=null;
-            sendLiveReasoning(task.id,"failed");
-            return true;
+            liveMax.active=null; // Text is already available even if speech was rejected.
+            return "invalid_request_error".equals(event.at("/error/code").asText());
         }
         return false;
     }
@@ -475,19 +557,20 @@ final class RealtimeBridge {
         if(!currentLiveMax(context,task))return;
         try{operation.verify();}
         catch(Exception changed){fail("实时授权已改变，推理结果未应用。");return;}
-        String speech=result==null?"":EXPLANATION_FENCE.matcher(result.path("text").asText()).replaceAll("").strip();
+        String speech=result==null?"":answerText(result.path("text").asText(""));
         if(speech.isBlank()){
             context.active=null;
             sendLiveReasoning(task.id,"failed");
             sendLiveMaxCommentary(task.id,UUID.randomUUID().toString(),"The deeper reasoning could not be completed. Tell the user briefly in their language and ask them to try again.");
             return;
         }
-        task.result=result;
+        // Acknowledgements track speech delivery. They must never hold back a finished answer.
+        publishLiveMax(task,result,speech);
         task.notes=LiveMaxDelegation.speakingNotes(speech);
         sendNextLiveMaxUpdate(task);
         CompletableFuture.delayedExecutor(20,TimeUnit.SECONDS).execute(()->{
             synchronized(this){
-                if(currentLiveMax(context,task)){context.active=null;sendLiveReasoning(task.id,"failed");}
+                if(currentLiveMax(context,task))context.active=null;
             }
         });
     }
@@ -502,16 +585,15 @@ final class RealtimeBridge {
         sendUp(ModelGateway.JSON.createObjectNode().put("type","session.commentary.append").put("event_id",eventId)
                 .put("delegation_id",delegationId).put("content",content).toString(),true);
     }
-    private void publishLiveMax(LiveMaxDelegation.Task task){
-        liveMax.active=null;
+    private void publishLiveMax(LiveMaxDelegation.Task task,ObjectNode result,String speech){
         if(explanations){
             if(task.offset>=0&&task.offset<=3600000)liveExplanationOffsets.put(task.id,task.offset);
             handleLiveExplanation(task.id,ModelGateway.JSON.createObjectNode().put("type","response.output_text.done")
-                    .put("text",task.result.path("text").asText()));
+                    .put("text",result.path("text").asText()));
             handleLiveExplanation(task.id,ModelGateway.JSON.createObjectNode().put("type","response.completed"));
         }
-        if(webSearch)for(JsonNode citation:task.result.path("details").path("webCitations"))sendLiveCitation(task.id,citation);
-        sendLiveReasoning(task.id,"completed",task.result.path("effectiveBackend"));
+        if(webSearch)for(JsonNode citation:result.path("details").path("webCitations"))sendLiveCitation(task.id,citation);
+        sendLiveReasoning(task.id,"completed",result.path("effectiveBackend"),speech);
     }
     private void sendLiveCitation(String delegationId,JsonNode citation){
         if(!delegationId.matches("[A-Za-z0-9_-]{1,150}")||!citation.path("type").asText().equals("url_citation"))return;
@@ -556,12 +638,21 @@ final class RealtimeBridge {
             // terminate it; realtime audio is not retained for replay.
             if(idleEnded){if(type.equals("error"))close(true);return;}
             if(liveMax!=null&&handleLiveMaxEvent(event,type))return;
-            if(type.equals("error")){String code=event.path("error").path("code").asText();if(!code.matches("[a-zA-Z0-9_-]{1,80}"))code="provider_error";ObjectNode error=ModelGateway.JSON.createObjectNode().put("type","murmwick.error").put("message","实时平台拒绝本次操作（"+code+"）。请检查输入或账户权限。");String id=event.path("error").path("client_event_id").asText();if(id.matches("[A-Za-z0-9_-]{1,150}"))error.put("client_event_id",id);if(code.equals("responses_validation_failed"))error.put("errorCode",code);sendDown(error.toString());return;}
+            if(type.equals("error")){providerError(event.path("error"));return;}
+            if(type.equals("session.input_transcript.delta")||type.equals("session.output_transcript.delta")){
+                if(!event.path("delta").asText("").isBlank())pendingSpeechId="";
+            }
             if(type.equals("session.started")){if(!webRtc&&!ready)markReady();return;}
             // The sideband mirrors media. Never play or forward a second copy.
             if(webRtc&&(type.equals("session.input_audio.append")||type.equals("session.output_audio.delta")))return;
             if(type.equals("session.delegation.created")){
                 String id=event.path("delegation").path("id").asText();
+                if(!id.matches("[A-Za-z0-9_-]{1,150}")||!seenDelegations.add(id))return;
+                if(seenDelegations.size()>256)seenDelegations.remove(seenDelegations.iterator().next());
+                if(!hostedId.isEmpty())sendLiveReasoning(hostedId,"cancelled");
+                hostedId=id;
+                hostedText=hostedItem=pendingSpeechId="";
+                hostedFinal=hostedCommentary=false;
                 sendLiveReasoning(id,"thinking");
                 JsonNode offset=event.path("offset_ms");
                 if(explanations&&liveExplanationOffsets.size()<32&&id.matches("[A-Za-z0-9_-]{1,150}")&&
@@ -570,9 +661,7 @@ final class RealtimeBridge {
             }
             if(type.equals("response.event")){
                 JsonNode nested=event.path("event");String nestedType=nested.path("type").asText(),delegationId=event.path("delegation_id").asText();
-                if(nestedType.equals("response.completed"))sendLiveReasoning(delegationId,"completed");
-                else if(nestedType.equals("response.failed")||nestedType.equals("response.incomplete"))sendLiveReasoning(delegationId,"failed");
-                else if(nestedType.equals("response.cancelled"))sendLiveReasoning(delegationId,"cancelled");
+                hostedResponse(delegationId,nested,nestedType);
                 if(explanations)handleLiveExplanation(delegationId,nested);
                 if(!webSearch)return;
                 if(nestedType.equals("response.output_text.annotation.added"))sendLiveCitation(delegationId,nested.path("annotation"));

@@ -145,7 +145,7 @@ test('an explicitly chosen Chinese transcription language survives rebuilding vo
   select = generation.children[1].children[0];
   assert.equal(select.value, 'zh');
 });
-test('selected input is requested explicitly and weak speech is not reported as complete silence', async () => {
+test('the selected microphone sends quiet frames without a warning', async () => {
   let constraints;
   const levels = [],
     sent = [],
@@ -214,7 +214,7 @@ test('selected input is requested explicitly and weak speech is not reported as 
   await vm.runInContext('beginRecording()', context);
   assert.equal(constraints.audio.deviceId.exact, 'usb-input');
   state.capture.port.onmessage({ data: { audio: new Uint8Array([1, 2]).buffer, level: 0.001 } });
-  assert.equal(levels.at(-1), '麦克风声音很小，请检查输入音量或选择其他麦克风。');
+  assert.equal(levels.at(-1), '', 'Room noise and silence are normal between turns');
   assert.equal(sent.length, 1);
   state.capture.port.onmessage({ data: { audio: new Uint8Array([1, 2]).buffer, level: 0.1 } });
   assert.equal(levels.at(-1), '麦克风输入正常');

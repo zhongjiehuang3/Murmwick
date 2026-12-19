@@ -83,6 +83,8 @@ function realtimeUi(){
 function rtSend(event){if(rt?.idleEnded)throw new Error(t('登录状态已结束，请重新登录原账户。'));if(!rt?.socket||rt.socket.readyState!==WebSocket.OPEN)throw new Error(t("实时连接尚未就绪。"));if(rt.socket.bufferedAmount>(event.type==='input_audio_buffer.append'?512000:8*1024*1024)){endRealtime(t("网络发送拥堵，已停止连接。"));throw new Error(t("网络发送拥堵。"));}rt.socket.send(JSON.stringify(event));}
 function expireRealtime(){
   const state=rt;if(!state)return false;if(state.idleEnded)return true;state.idleEnded=true;if(state.rtcPing)clearInterval(state.rtcPing);state.rtc?.close();state.recording=false;state.stopping=false;state.speechActive=false;state.acceptAudio=false;stopPlayback(state);
+  if(state.progressTimer)liveProgress(state,'');
+  if(state.rejectionTimer)clearTimeout(state.rejectionTimer);
   clearTimeout(state.micTimer);state.source?.disconnect();state.capture?.disconnect();state.stream?.getTracks().forEach(track=>track.stop());
   if(state.dictation){endRealtime(t('登录状态已结束，听写已停止。'));return true;}
   realtimeMicStatus('');realtimeNotice(t('登录状态已结束，实时语音可能中断；请重新登录原账户。'));realtimeUi();return true;
@@ -138,7 +140,7 @@ function addRtMessage(role,text,responseId){
   current.messages.push(message);render();realtimeUi();return message;
 }
 function rtEvent(event){
-  if(!rt)return;
+  if(!rt||rt.idleEnded)return;
   if(rt.dictation?.event(event))return;
   function currentLiveVisual(entry,user){
     const timed=entry.offset!==null&&Number.isFinite(user?.liveStart);
@@ -194,23 +196,57 @@ function rtEvent(event){
     clearTimeout(rt.connectTimer);realtimeState(rt.transcription?t("转写已连接"):t("语音已连接"));realtimeNotice(t('正在开启麦克风；会话最长 30 分钟。'));realtimeUi();beginRecording();return;}
   if(event.type==='murmwick.error'){
     if(rt.liveControl&&rt.liveControl.id===event.client_event_id){const control=rt.liveControl;clearTimeout(control.timer);rt.liveControl=null;control.reject(new Error(event.message));return;}
+    if(rt.ready&&!rt.dictation&&event.errorCode==='invalid_request_error'){
+      // A declined in-call command must not mark the whole session as failed.
+      // Keep the real failure path for startup, microphone controls and access errors.
+      const state=rt, now=Date.now(), notice=$('realtimeNotice');
+      if(state.failureMessage||now-state.lastLiveRejection<30000)return;
+      state.lastLiveRejection=now;
+      realtimeNotice(event.message);
+      const text=notice.textContent;
+      state.clearRejection=()=>{
+        clearTimeout(state.rejectionTimer);
+        if(rt===state&&notice.textContent===text)realtimeNotice('');
+        state.clearRejection=null;
+      };
+      state.rejectionTimer=setTimeout(state.clearRejection,4500);
+      return;
+    }
     const message=rt.model?.id?.startsWith('gpt-live-1')&&rt.webSearch&&event.errorCode==='responses_validation_failed'?t('联网后台配置失败，请检查账户的模型和搜索权限，或关闭联网后重新连接。'):event.message;
     rt.failureMessage=message;realtimeNotice(message);if(!rt.ready||rt.dictation)endRealtime(message);return;
   }
   if(rt.model?.id?.startsWith('gpt-live-1')){
     if(event.type==='murmwick.live_reasoning'){
+      const state=rt, id=event.delegationId;
+      if(!id)return;
       if(event.status==='thinking'){
-        rt.reasoningDelegation=event.delegationId;
-        realtimeNotice(t('正在深入思考…'));
-      }else if(rt.reasoningDelegation===event.delegationId){
-        rt.reasoningDelegation=null;
-        if(event.status==='completed')realtimeNotice(t('已完成推理，正在组织语音回答。'));
-        else if(event.status==='failed')realtimeNotice(t('本次深入推理未完成。'));
-        else if(event.status==='cancelled')realtimeNotice('');
+        if(state.reasoningDelegation===id)return;
+        state.clearRejection?.();
+        state.awaitingSpeech=false;
+        state.reasoningDelegation=id;
+        liveProgress(state,'正在思考…',180000);
+      }else if(state.reasoningDelegation===id){
+        state.reasoningDelegation=null;
+        liveProgress(state,'');
+        if(event.status==='completed'){
+          if(typeof event.answer==='string'&&event.answer.trim()){
+            displayLiveAnswer(state,event.answer.trim());
+          }else{
+            state.awaitingSpeech=true;
+            liveProgress(state,'正在准备回答…',12000);
+          }
+        }else if(event.status==='failed')realtimeNotice(t('本次深入推理未完成。'));
       }
       return;
     }
     if(event.type==='murmwick.live_search'){
+      if(rt.reasoningDelegation){
+        if(event.delegationId&&event.delegationId!==rt.reasoningDelegation)return;
+        if(event.status==='searching')liveProgress(rt,'正在联网搜索…',180000);
+        else liveProgress(rt,'正在思考…',180000);
+        if(event.status==='failed')realtimeNotice(t('联网搜索暂时失败，请稍后重试。'));
+        return;
+      }
       if(event.status==='searching')realtimeNotice(t('正在联网搜索…'));
       else if(event.status==='completed')realtimeNotice(t('联网搜索完成，正在整理回答。'));
       else if(event.status==='failed')realtimeNotice(t('联网搜索暂时失败，请稍后重试。'));
@@ -228,6 +264,10 @@ function rtEvent(event){
     if(['session.input_audio.muted','session.input_audio.unmuted'].includes(event.type)){if(rt.liveControl&&rt.liveControl.id===event.client_event_id&&rt.liveControl.expected===event.type){const control=rt.liveControl;clearTimeout(control.timer);rt.liveControl=null;control.resolve();}return;}
     if(['session.input_transcript.delta','session.output_transcript.delta'].includes(event.type)&&typeof event.delta==='string'&&event.delta){
       const role=event.type==='session.input_transcript.delta'?'user':'assistant';
+      if(role==='assistant'){
+        rt.clearRejection?.();
+        if(rt.awaitingSpeech)liveProgress(rt,'');
+      }
       if(role==='user'&&typeof StarSessionIdle!=='undefined')StarSessionIdle.activity(true,true);
       const start=Number.isFinite(event.start_ms)?event.start_ms:null,end=Number.isFinite(event.end_ms)?event.end_ms:null;
       const streams=rt.liveTranscripts||(rt.liveTranscripts={turns:[]});let message=streams[role];
@@ -241,7 +281,8 @@ function rtEvent(event){
       const interjection=answered&&gap!==null&&gap>=650&&Number.isFinite(assistant.liveStart)&&
         Number.isFinite(assistant.liveEnd)&&assistant.liveEnd-assistant.liveStart>=1400&&
         assistant.liveEnd>=message.liveEnd-500&&/[.!?。！？][”’"')）]*$/.test(message.content.trimEnd());
-      const nextUserTurn=role==='user'&&(gap!==null?gap>=3200||afterAnswer||interjection:streams.lastRole==='assistant');
+      const nextUserTurn=role==='user'&&(Boolean(rt.liveAnswer)||
+        (gap!==null?gap>=3200||afterAnswer||interjection:streams.lastRole==='assistant'));
       const user=streams.user;
       const turn=streams.turns.at(-1);
       const newInput=role==='assistant'&&message&&user&&message.liveInput!==user;
@@ -256,6 +297,7 @@ function rtEvent(event){
         (start>=user.liveStart&&(gap===null||gap>=800||message.liveEnd<=user.liveStart)));
       const paragraph=role==='assistant'&&gap!==null&&gap>2500&&!nextAnswer;
       if(!message||nextUserTurn||nextAnswer){
+        rt.liveAnswer=null;
         message=streams[role]=addRtMessage(role,'');message.liveFragments=[];message.liveStart=start;message.liveEnd=null;
         streams.lastRole=role;
         if(role==='user'){
@@ -269,6 +311,7 @@ function rtEvent(event){
           delete message.realtimeReplyPending;
         }
       }
+      if(message.liveStart===null)message.liveStart=start;
       message.liveFragments.push({text:event.delta,start_ms:start,end_ms:end});if(end!==null)message.liveEnd=message.liveEnd===null?end:Math.max(message.liveEnd,end);if(role==='assistant'&&rt.pendingLiveVisuals?.length){
         const remaining=[];
         for(const entry of rt.pendingLiveVisuals){
@@ -278,7 +321,21 @@ function rtEvent(event){
         }
         rt.pendingLiveVisuals=remaining;
       }
-      const text=paragraph?'\n\n'+event.delta:event.delta;
+      let text=paragraph?'\n\n'+event.delta:event.delta;
+      if(rt.liveAnswer?.message===message){
+        // Keep the complete answer visible while speech catches up. A later
+        // transcript continues in this same bubble, including any diagrams.
+        const answer=rt.liveAnswer;
+        answer.spoken+=text;
+        if(answer.text.startsWith(answer.spoken)||answer.spoken.length<Math.min(64,answer.text.length)){
+          queueRender();
+          return;
+        }
+        text=answer.spoken;
+        if(message.voiceVisuals)message.voiceTranscript='';
+        message.content='';
+        rt.liveAnswer=null;
+      }
       if(message.voiceVisuals)StarVisuals.appendVoiceTranscript(message,text);
       else message.content+=text;
       queueRender();return;
@@ -329,6 +386,38 @@ function rtEvent(event){
     queueRender();return;
   }
   if(event.type==='response.done'){if(rt.ignoredResponses.has(event.response?.id)||(event.response?.id&&rt.currentResponse&&event.response.id!==rt.currentResponse))return;rt.responding=false;if(rt.assistant){delete rt.assistant.realtimeReplyPending;queueRender();}realtimeState(event.response?.status==='failed'?t("本次回复失败"):(rt.recording?t('● 正在听'):t("等待输入")));}
+}
+function liveProgress(state,label,timeout){
+  clearTimeout(state.progressTimer);
+  const indicator=$('liveThinking');
+  indicator.hidden=!label;
+  indicator.textContent=label?t(label):'';
+  if(!label){state.progressTimer=null;state.awaitingSpeech=false;return;}
+  state.progressTimer=setTimeout(()=>{
+    if(rt!==state||state.idleEnded)return;
+    liveProgress(state,'');
+    realtimeNotice(t('暂时没有收到回答，可以继续交谈。'));
+  },timeout);
+}
+function displayLiveAnswer(state,text){
+  const streams=state.liveTranscripts||(state.liveTranscripts={turns:[]});
+  const existing=streams.assistant;
+  if(existing?.liveInput===streams.user&&existing?.content?.trimEnd().endsWith(text))return;
+  const message=addRtMessage('assistant',text);
+  delete message.realtimeReplyPending;
+  message.liveInput=streams.user;
+  message.liveFragments=[];
+  message.liveStart=message.liveEnd=null;
+  streams.assistant=message;
+  streams.lastRole='assistant';
+  const turn=streams.turns.at(-1);
+  if(turn)turn.answer=message;
+  state.liveAnswer={message,text,spoken:''};
+  for(const entry of state.pendingLiveVisuals||[]){
+    if(!entry.user||entry.user===streams.user)StarVisuals.addToVoiceReply(message,entry.visual);
+  }
+  state.pendingLiveVisuals=[];
+  queueRender();
 }
 // Pass only finished text from this conversation. Keep the initial history
 // small enough for Live even with multi-byte scripts, and never slice UTF-8.
@@ -479,14 +568,14 @@ async function beginRecording(){
     };
     track.addEventListener('ended',failed,{once:true});
     track.addEventListener('mute',()=>{if(rt===state&&state.capture===capture){state.micInputMuted=true;showMicTrouble('麦克风输入暂不可用，请检查系统设置或切换麦克风。');}});
-    track.addEventListener('unmute',()=>{if(rt===state&&state.capture===capture){state.micInputMuted=false;realtimeMicStatus('麦克风已开启，未检测到声音');}});
+    track.addEventListener('unmute',()=>{if(rt===state&&state.capture===capture){state.micInputMuted=false;realtimeMicStatus('');}});
     capture.onprocessorerror=failed;
     capture.port.onmessage=e=>{
       if(rt!==state||state.capture!==capture)return;
       if(e.data.audio&&(state.recording||state.stopping)){
-        const level=Number(e.data.level),now=performance.now();state.lastMicFrame=now;state.micRecoveryAttempted=false;if(Number.isFinite(level)&&level>=0.0005)state.lastWeakMicSignal=now;if(Number.isFinite(level)&&level>=0.008)state.lastMicSignal=now;
+        const level=Number(e.data.level),now=performance.now();state.lastMicFrame=now;state.micRecoveryAttempted=false;if(Number.isFinite(level)&&level>=0.008)state.lastMicSignal=now;
         state.dictation?.audioLevel(level);
-        realtimeMicStatus(state.micInputMuted?'麦克风输入暂不可用，请检查系统设置或切换麦克风。':state.lastMicSignal&&now-state.lastMicSignal<2000?'麦克风输入正常':state.lastWeakMicSignal&&now-state.lastWeakMicSignal<2000?'麦克风声音很小，请检查输入音量或选择其他麦克风。':'麦克风已开启，未检测到声音');
+        realtimeMicStatus(state.micInputMuted?'麦克风输入暂不可用，请检查系统设置或切换麦克风。':state.lastMicSignal&&now-state.lastMicSignal<2000?'麦克风输入正常':'');
         // WebRTC sends the microphone track directly. The worklet only meters it.
         if(!state.rtc){
           const bytes=new Uint8Array(e.data.audio);let binary='';for(const byte of bytes)binary+=String.fromCharCode(byte);
@@ -505,7 +594,7 @@ async function beginRecording(){
     }
     state.source.connect(state.capture);state.capture.connect(state.audio.destination);if(state.model?.id?.startsWith('gpt-live-1')&&state.liveMuted){await liveAudioControl('unmute');if(rt!==state||state.idleEnded)return;state.liveMuted=false;}state.recording=true;state.stopping=false;state.recordStart=performance.now();
     state.dictation?.started();
-    state.lastMicSignal=0;state.lastWeakMicSignal=0;state.lastMicFrame=null;realtimeMicStatus(state.micInputMuted?'麦克风输入暂不可用，请检查系统设置或切换麦克风。':'麦克风已开启，未检测到声音');
+    state.lastMicSignal=0;state.lastMicFrame=null;realtimeMicStatus(state.micInputMuted?'麦克风输入暂不可用，请检查系统设置或切换麦克风。':'');
     const watchMic=()=>{if(rt!==state||!state.recording||state.stopping)return;const now=performance.now();if(state.audio.state&&state.audio.state!=='running'){if(!state.micRecoveryAttempted){state.micRecoveryAttempted=true;try{Promise.resolve(state.audio.resume()).catch(()=>{});}catch{}}showMicTrouble('音频处理已暂停，请暂停并重新开启麦克风。');}else if(state.micInputMuted)showMicTrouble('麦克风输入暂不可用，请检查系统设置或切换麦克风。');else if(state.lastMicFrame===null||now-state.lastMicFrame>=4000)showMicTrouble('麦克风无音频数据，请检查浏览器或系统输入设备。');state.micTimer=setTimeout(watchMic,4000);};
     state.micTimer=setTimeout(watchMic,4000);
     realtimeState(t('● 正在听'));realtimeNotice(state.model?.id?.startsWith('gpt-live-1')?t('语音会持续发送；GPT Live 按会话时长计费，后台模型和工具另计费。'):t('语音会持续发送，停顿后自动回复；每段语音结束后显示识别文字，转写可能产生额外费用。')+(state.manualTranscription?' '+t('此转写模式请操作页面以保持登录；连续 10 分钟无操作后会话结束。'):''));realtimeUi();
@@ -555,7 +644,10 @@ async function settleRealtimeReceipt(id,owner){
   if(owner())StarProviderOperations.markUnknown(id);
 }
 function endRealtime(message=t("实时连接已结束。"),normal=false){
-  const state=rt;finishRealtimeMapReply(state);rt=null;rtGeneration++;rtConnecting=false;
+  const state=rt;
+  if(state?.progressTimer)liveProgress(state,'');
+  if(state?.rejectionTimer)clearTimeout(state.rejectionTimer);
+  finishRealtimeMapReply(state);rt=null;rtGeneration++;rtConnecting=false;
   if(typeof composerVoice!=='undefined'&&composerVoice){
     composerVoice=false;
     $('realtimePanel').hidden=$('task').value!=='realtime';

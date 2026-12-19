@@ -109,7 +109,9 @@ test('Live keeps a continuous transcript together when a source card arrives', (
 test('Live clears a cancelled reasoning notice without clearing a newer one', () => {
   const notices = [],
     state = { model: { id: 'gpt-live-1.2' } };
-  const ctx = vm.createContext({ rt: state, t: x => x, realtimeNotice: value => notices.push(value) });
+  const indicator = {};
+  const ctx = vm.createContext({ rt: state, $: () => indicator, t: x => x, setTimeout: () => 1, clearTimeout() {},
+    realtimeNotice: value => notices.push(value) });
   vm.runInContext(section('function rtEvent(event){', "$('connectRealtime').onclick"), ctx);
   const reasoning = (delegationId, status) =>
     ctx.rtEvent({ type: 'murmwick.live_reasoning', delegationId, status });
@@ -117,10 +119,12 @@ test('Live clears a cancelled reasoning notice without clearing a newer one', ()
   reasoning('new', 'thinking');
   reasoning('old', 'cancelled');
   assert.equal(state.reasoningDelegation, 'new');
-  assert.deepEqual(notices, ['正在深入思考…', '正在深入思考…']);
+  assert.equal(indicator.hidden, false);
+  assert.equal(indicator.textContent, '正在思考…');
   reasoning('new', 'cancelled');
   assert.equal(state.reasoningDelegation, null);
-  assert.equal(notices.at(-1), '');
+  assert.equal(indicator.hidden, true);
+  assert.deepEqual(notices, []);
 });
 test('Live keeps a pause for reasoning in the same answer and splits on an overlapping correction', () => {
   const messages = [],
@@ -415,4 +419,56 @@ test('Live microphone remains busy until the mute acknowledgement arrives', asyn
   await completion;
   assert.equal(state.stopping, false);
   assert.equal(state.liveMuted, true);
+});
+
+test('the verified answer is visible before speech and late transcripts do not duplicate it', () => {
+  const messages = [], ui = {}, timers = new Map();
+  const state = { model: {id: 'gpt-live-1.2'}, ready:true };
+  const ctx = vm.createContext({
+    rt: state, current:{messages}, $: k => ui[k] ??= {}, t:v=>v, realtimeNotice() {},
+    setTimeout(fn) { timers.set(fn,fn); return fn; }, clearTimeout(fn) { timers.delete(fn); },
+    queueRender() {}, addRtMessage(role, content) {
+      const m = {role,content,realtimeReplyPending:true}; messages.push(m); return m;
+    }
+  });
+  vm.runInContext(section('function rtEvent(event){', "$('connectRealtime').onclick"), ctx);
+  const reasoning = (status,answer) => ctx.rtEvent({type:'murmwick.live_reasoning',delegationId:'d1',status,answer});
+  ctx.rtEvent({type:'session.input_transcript.delta',delta:'What is this?',start_ms:500,end_ms:950});
+  reasoning('thinking');
+  ctx.rtEvent({type:'session.output_transcript.delta',delta:'Let me check.',start_ms:950,end_ms:1500});
+  assert.equal(ui.liveThinking.hidden,false);
+  reasoning('completed','A maple leaf.');
+  reasoning('completed','A maple leaf.');
+  assert.equal(messages.length,3);
+  assert.equal(messages[2].content,'A maple leaf.');
+  assert.equal(messages[2].realtimeReplyPending,undefined);
+  assert.equal(ui.liveThinking.hidden,true);
+  assert.equal(timers.size,0);
+  ctx.rtEvent({type:'session.output_transcript.delta',delta:'A maple ',start_ms:3000,end_ms:3400});
+  ctx.rtEvent({type:'session.output_transcript.delta',delta:'leaf.',start_ms:3400,end_ms:3700});
+  assert.equal(messages.length,3);
+  assert.equal(messages[2].content,'A maple leaf.');
+  ctx.rtEvent({type:'session.input_transcript.delta',delta:'Why?',start_ms:3900,end_ms:4300});
+  assert.equal(messages.at(-1).content,'Why?');
+  reasoning('thinking');
+  reasoning('failed');
+  assert.equal(ui.liveThinking.hidden,true);
+  assert.equal(timers.size,0);
+});
+
+test('a rejected in-call command expires and never poisons the session close receipt', () => {
+  const notice = {}, timers = [], state = { model: { id:'gpt-live-1.2' }, ready:true };
+  const ctx = vm.createContext({rt:state,$:()=>notice, t:x=>x, setTimeout:fn=>timers.push(fn),clearTimeout(){},
+    realtimeNotice:value=>notice.textContent=value});
+  vm.runInContext(section('function rtEvent(event){', "$('connectRealtime').onclick"), ctx);
+  const event={type:'murmwick.error',errorCode:'invalid_request_error',message:'Action declined'};
+  ctx.rtEvent(event);
+  ctx.rtEvent(event);
+  assert.equal(notice.textContent,'Action declined');
+  assert.equal(timers.length,1);
+  assert.equal(state.failureMessage,undefined);
+  timers[0]();
+  assert.equal(notice.textContent,'');
+  ctx.rtEvent({type:'murmwick.error',errorCode:'access_denied',message:'Access denied'});
+  assert.equal(state.failureMessage,'Access denied');
 });

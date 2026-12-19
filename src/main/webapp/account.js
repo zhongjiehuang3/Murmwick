@@ -60,8 +60,8 @@ async function accountRequest(body,resolveKnown=true){
   const confirmed=mutation&&d.operationId===body.operationId&&d.operationState==='COMMITTED'&&mode(r.headers?.get('X-Four-Project-Durability'));
   if(!r.ok){
    if(confirmed)retire();
-   if(['CLUSTER_UNAVAILABLE','OPERATION_PENDING'].includes(d.code)&&typeof setClusterAvailability==='function')setClusterAvailability(false);
-   const error=Error(['CLUSTER_UNAVAILABLE','OPERATION_PENDING'].includes(d.code)?t('服务器故障，请等待恢复'):(d.error||d.message||'Account request failed'));error.status=r.status;error.code=d.code;error.operationState=d.operationState;error.confirmed=confirmed;throw error;
+   if(d.code==='CLUSTER_UNAVAILABLE'&&typeof setClusterAvailability==='function')setClusterAvailability(false);
+   const error=Error(d.code==='CLUSTER_UNAVAILABLE'?t('服务器故障，请等待恢复'):d.code==='OPERATION_PENDING'?t('结果尚未确认，请保留当前页面和原请求编号后查询。'):(d.error||d.message||'Account request failed'));error.status=r.status;error.code=d.code;error.operationState=d.operationState;error.confirmed=confirmed;throw error;
   }
   if(mutation&&!confirmed){const error=Error('The account operation is not durably confirmed. Keep its original request identity.');error.status=503;error.code='OPERATION_PENDING';throw error;}
   if(confirmed)retire();if(body.action==='login'&&d.ok===false){const error=Error(t('登录状态已结束，请重新登录原账户。'));error.status=401;error.code=d.code;throw error;}return d;

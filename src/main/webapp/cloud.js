@@ -13,8 +13,39 @@ function workspaceOperation(key){
  pendingFileOperations.set(key,operation);return operation;
 }
 function completeWorkspaceOperation(key,operation){try{sessionStorage.removeItem(key);if(sessionStorage.getItem(key)!==null)return;}catch{return;}if(pendingFileOperations.get(key)===operation)pendingFileOperations.delete(key);}
-function setClusterAvailability(available){clusterAvailable=available;const banner=$('clusterUnavailable');if(banner)banner.hidden=available;for(const id of ['libraryUpload','useLibraryFiles','accountSubmit']){const control=$(id);if(control)control.disabled=!available||(id==='accountSubmit'?typeof accountSigningIn!=='undefined'&&accountSigningIn:!!fileLibraryBatch);}if(typeof updateFileLibraryBatchControls==='function')updateFileLibraryBatchControls();}
-async function checkClusterHealth(){try{const response=await fetch('api/cluster-health',{cache:'no-store',credentials:'same-origin'}),data=await response.json();setClusterAvailability(response.ok&&data.status==='ready');}catch{setClusterAvailability(false);}}
+let clusterProbe, clusterRetry, clusterVersion=0, clusterMisses=0;
+function setClusterAvailability(available){
+  // A definite application failure supersedes any probe already in flight.
+  ++clusterVersion;
+  clearTimeout(clusterRetry);
+  clusterMisses=0;
+  clusterAvailable=available;
+  const banner=$('clusterUnavailable');
+  if(banner)banner.hidden=available;
+  for(const id of ['libraryUpload','useLibraryFiles','accountSubmit']){
+    const control=$(id);
+    if(control)control.disabled=!available||(id==='accountSubmit'?typeof accountSigningIn!=='undefined'&&accountSigningIn:!!fileLibraryBatch);
+  }
+  if(typeof updateFileLibraryBatchControls==='function')updateFileLibraryBatchControls();
+}
+async function checkClusterHealth(){
+  if(document.hidden)return;
+  if(clusterProbe)return clusterProbe;
+  const version=clusterVersion;
+  clusterProbe=(async()=>{
+    let ready=false;
+    try{
+      const response=await fetch('api/cluster-health',{cache:'no-store',credentials:'same-origin',
+        signal:typeof AbortSignal!=='undefined'?AbortSignal.timeout?.(6000):undefined});
+      ready=response.ok&&(await response.json()).status==='ready';
+    }catch{ /* A lost probe can be a short network interruption. */ }
+    if(version!==clusterVersion||document.hidden)return;
+    if(ready)setClusterAvailability(true);
+    else if(++clusterMisses>=2)setClusterAvailability(false);
+    else clusterRetry=setTimeout(checkClusterHealth,2000);
+  })();
+  try{await clusterProbe;}finally{clusterProbe=null;}
+}
 async function workspaceRequest(data){
  const expectedEmail=accountEmail,epoch=accountIdentityRevision;workspaceOwner(expectedEmail,epoch);
  if(['upload','deleteFile','trashFile','restoreFile','trashFiles','deleteFiles','saveChat','deleteChat','createFolder','renameFolder','deleteFolder','moveFile','setMemoryEnabled','deleteMemory','editMemory','addMemory','saveLocalMemory','saveSemanticMemory'].includes(data.action)&&!data.operationId){
@@ -86,8 +117,8 @@ async function performWorkspaceRequest(data,expectedEmail,epoch,quiet){
     if(activityVisible)workspaceActivity(t('服务器繁忙，正在等待；原请求编号和当前内容已保留。'));
     await new Promise(resolve=>setTimeout(resolve,wait));workspaceOwner(expectedEmail,epoch);continue;
    }
-   const error=Error(['CLUSTER_UNAVAILABLE','OPERATION_PENDING'].includes(d.code)?t('服务器故障，请等待恢复'):(d.error||d.message||t('账户存储失败')));error.status=r.status;error.code=d.code;
-   if(d.code==='CLUSTER_UNAVAILABLE'||d.code==='OPERATION_PENDING')setClusterAvailability(false);throw error;
+   const error=Error(d.code==='CLUSTER_UNAVAILABLE'?t('服务器故障，请等待恢复'):d.code==='OPERATION_PENDING'?t('结果尚未确认，请保留当前页面和原请求编号后查询。'):(d.error||d.message||t('账户存储失败')));error.status=r.status;error.code=d.code;
+   if(d.code==='CLUSTER_UNAVAILABLE')setClusterAvailability(false);throw error;
   }
   const durability=r.headers?.get('X-Four-Project-Durability');if(!['dual','single'].includes(durability)||(data.operationId&&['upload','deleteFile','trashFile','restoreFile','trashFiles','deleteFiles','saveChat','deleteChat','createFolder','renameFolder','deleteFolder','moveFile','setMemoryEnabled','deleteMemory','editMemory','addMemory','saveLocalMemory','saveSemanticMemory'].includes(data.action)&&(d.operationId!==data.operationId||d.operationState!=='COMMITTED'))){const error=Error(t('服务器故障，请等待恢复'));error.code='OPERATION_PENDING';error.operationId=data.operationId;throw error;}
   Object.defineProperty(d,'confirmedDurability',{value:durability,enumerable:false});completed=true;return d;
@@ -406,7 +437,14 @@ loadServerIdentity();
 window.addEventListener('pageshow',event=>{if(event.persisted)loadServerIdentity();});
 
 checkClusterHealth();
-setInterval(()=>{if(!document.hidden)checkClusterHealth();},15000);
+setInterval(checkClusterHealth,15000);
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden){checkClusterHealth();return;}
+  ++clusterVersion;
+  clearTimeout(clusterRetry);
+  clusterMisses=0;
+});
+window.addEventListener('online',checkClusterHealth);
 
 // Keep Windows conversations visible in an open account tab without interrupting editing.
 let desktopRefreshFlight=null, desktopRefreshTimer, nextDesktopRefresh=0;

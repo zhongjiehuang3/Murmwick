@@ -480,7 +480,8 @@ test('ambiguous upload retries reuse one operation ID until the original request
   });
   const request = "workspaceRequest({action:'upload',name:'a.txt',mime:'text/plain',data:'YQ=='})";
   await assert.rejects(f.run(request), /network interruption/);
-  await assert.rejects(f.run(request), /Server unavailable/);
+  await assert.rejects(f.run(request), /not confirmed/);
+  assert.equal(f.element('clusterUnavailable').hidden, true);
   await f.run(request);
   assert.equal(f.requests[0].operationId, f.requests[1].operationId);
   assert.equal(f.requests[1].operationId, f.requests[2].operationId);
@@ -1940,4 +1941,31 @@ test('different snapshots read separately and a failed shared request can be loa
   assert.equal(gates.length, 3);
   gates[2]({ chats: [] });
   await fresh;
+});
+
+test('a single lost health probe, a pending write and stale responses cannot flip the global warning', async () => {
+  const f = fixture(() => ({}));
+  const check = () => f.run('checkClusterHealth()');
+  const banner = f.element('clusterUnavailable');
+  await check();
+  f.run('fetch=async()=>{throw Error("offline")}');
+  await check();
+  assert.equal(banner.hidden, true);
+  assert.equal(f.element('libraryUpload').disabled, false);
+  f.run('fetch=async()=>({ok:true,json:async()=>({status:"ready"})})');
+  await check();
+  f.run('fetch=async()=>({ok:false})');
+  await check();
+  assert.equal(banner.hidden, true);
+  await check();
+  assert.equal(banner.hidden, false);
+  f.run('let resolveHealth, attempts=0;fetch=()=>{attempts++;return new Promise(r=>resolveHealth=r)}');
+  const pending = [check(),check()];
+  assert.equal(f.run('attempts'), 1);
+  f.run('setClusterAvailability(false);resolveHealth({ok:true,json:async()=>({status:"ready"})})');
+  await Promise.all(pending);
+  assert.equal(banner.hidden, false);
+  f.run('fetch=async()=>({ok:true,json:async()=>({status:"ready"})})');
+  await check();
+  assert.equal(banner.hidden, true);
 });

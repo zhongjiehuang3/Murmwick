@@ -370,4 +370,108 @@ class LiveDelegationTest {
         fixture.bridge.close(false);
         assertEquals(List.of("first thinking", "first cancelled", "next thinking"), states);
     }
+
+    private static void hosted(Fixture f, String id, ObjectNode event) {
+        ObjectNode envelope = ModelGateway.JSON.createObjectNode()
+                .put("type", "response.event").put("delegation_id", id);
+        envelope.set("event", event);
+        f.bridge.receiveUpstream(envelope.toString());
+    }
+
+    private static void startHosted(Fixture f, String id) {
+        ObjectNode event = ModelGateway.JSON.createObjectNode().put("type", "session.delegation.created");
+        event.putObject("delegation").put("id",id).put("target","responses");
+        f.bridge.receiveUpstream(event.toString());
+    }
+
+    private static ObjectNode event(String type) {
+        return ModelGateway.JSON.createObjectNode().put("type", "response." + type);
+    }
+
+    @Test
+    void onlyTheCompletedAssistantAnswerIsReleasedOnceEvenWithEmptyLifecycleOutput() throws Exception {
+        Fixture f = new Fixture("medium");
+        startHosted(f,"leaf");
+        ObjectNode progress = event("output_item.added");
+        progress.putObject("item").put("type","message").put("role","assistant").put("phase","commentary");
+        hosted(f,"leaf",progress);
+        hosted(f,"leaf",event("output_text.done").put("text","Looking into it"));
+        ObjectNode reasoning = event("output_item.done");
+        reasoning.putObject("item").put("type","reasoning").put("text","private");
+        hosted(f,"leaf",reasoning);
+        ObjectNode result = event("output_item.done");
+        result.putObject("item").put("type","message").put("role","assistant").put("phase","final_answer")
+                .putArray("content").addObject().put("type","output_text").put("text","A maple leaf.");
+        hosted(f,"leaf",result);
+        assertFalse(f.down.toString().contains("maple"));
+        ObjectNode completed = event("completed");
+        completed.putObject("response").putArray("output");
+        hosted(f,"leaf",completed);
+        hosted(f,"leaf",completed);
+        assertEquals(1, f.down.stream().filter(s -> s.contains("maple")).count());
+        JsonNode answer = ModelGateway.JSON.readTree(f.down.get(f.down.size()-1));
+        assertEquals("completed",answer.path("status").asText());
+        assertEquals("A maple leaf.",answer.path("answer").asText());
+        assertFalse(f.down.toString().contains("private"));
+        assertFalse(f.down.toString().contains("Looking into it"));
+        f.bridge.close(false);
+    }
+
+    @Test
+    void failedCancelledAndSupersededTasksDoNotPublishTextOrTriggerSpeech() {
+        Fixture f = new Fixture("medium");
+        for (String end : List.of("failed","incomplete","cancelled","superseded")) {
+            startHosted(f,end);
+            hosted(f,end,event("output_text.done").put("text","unpublished"));
+            if(end.equals("superseded"))startHosted(f,"replacement");
+            else hosted(f,end,event(end));
+            hosted(f,end,event("completed"));
+        }
+        assertFalse(f.down.toString().contains("unpublished"));
+        assertEquals(1,f.up.size());
+        f.bridge.close(false);
+    }
+
+    @Test
+    void onlyASilentCallGetsOneUnscopedSpokenUpdateAndNeverASecondBackendCall() throws Exception {
+        Fixture quiet = new Fixture("medium"), speaking = new Fixture("medium"), interrupted = new Fixture("medium");
+        for(Fixture f : List.of(quiet,speaking,interrupted)) {
+            startHosted(f,"song");
+            hosted(f,"song",event("output_text.done").put("text","Try the chorus."));
+            hosted(f,"song",event("completed"));
+            assertTrue(f.down.toString().contains("Try the chorus."));
+        }
+        speaking.bridge.receiveUpstream("{\"type\":\"session.output_transcript.delta\",\"delta\":\"Try\"}");
+        interrupted.bridge.receiveUpstream("{\"type\":\"session.input_transcript.delta\",\"delta\":\"Wait\"}");
+        long deadline = System.nanoTime()+TimeUnit.SECONDS.toNanos(7);
+        while (System.nanoTime()<deadline) {
+            synchronized (quiet.bridge) { if(quiet.up.size()>1)break; }
+            Thread.sleep(40);
+        }
+        quiet.bridge.close(false);
+        speaking.bridge.close(false);
+        interrupted.bridge.close(false);
+        assertEquals(2,quiet.up.size());
+        JsonNode spoken = ModelGateway.JSON.readTree(quiet.up.get(1));
+        assertEquals("session.commentary.append",spoken.path("type").asText());
+        assertTrue(spoken.path("delegation_id").isNull());
+        assertEquals("Try the chorus.",spoken.path("content").asText());
+        assertEquals(1,speaking.up.size());
+        assertEquals(1,interrupted.up.size());
+    }
+
+    @Test
+    void generalCommandRejectionsAreScopedAndNeverEchoTheProviderPayload() throws Exception {
+        Fixture f = new Fixture("medium");
+        f.bridge.receiveUpstream("""
+                {"type":"error","error":{"code":"invalid_request_error","message":"private","client_event_id":"event_1"}}
+                """);
+        JsonNode notice = ModelGateway.JSON.readTree(f.down.get(f.down.size()-1));
+        assertEquals("invalid_request_error",notice.path("errorCode").asText());
+        assertEquals("event_1",notice.path("client_event_id").asText());
+        assertFalse(notice.toString().contains("private"));
+        f.bridge.receiveUpstream("{\"type\":\"session.output_transcript.delta\",\"delta\":\"Still here\"}");
+        assertTrue(f.down.get(f.down.size()-1).contains("Still here"));
+        f.bridge.close(false);
+    }
 }

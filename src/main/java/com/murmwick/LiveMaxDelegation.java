@@ -85,7 +85,6 @@ final class LiveMaxDelegation {
         List<String> notes = List.of();
         int nextNote = 1;
         boolean awaitingCommentary;
-        ObjectNode result;
         Task(String id, long offset, long created, long userRevision) {
             this.id = id;
             this.offset = offset;

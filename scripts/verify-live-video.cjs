@@ -125,6 +125,26 @@ async function run(browser, width, height) {
       assert.equal(await page.evaluate(() => testCall.local.getSenders().some(s => s.track === testCall.video[0])), true);
     } else await page.waitForFunction(async () => [...(await testCall.remote.getStats()).values()]
       .some(r => r.type === 'inbound-rtp' && r.kind === 'video' && r.framesDecoded > 1));
+    assert.equal(await page.locator('#liveVideoHelp').count(), 0);
+    const preview = page.locator('#livePreview');
+    const compact = await preview.boundingBox();
+    await page.locator('#liveExpand').click();
+    assert.ok((await preview.boundingBox()).height > compact.height);
+    await page.locator('#liveZoomIn').click();
+    assert.equal(await page.locator('#liveZoomReset').textContent(), '1.5×');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#liveExpand').getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator('#liveZoomReset').textContent(), '1×');
+    await page.evaluate(() => {
+      rt.socket.emit({type:'session.input_transcript.delta',delta:'What is this?',start_ms:150,end_ms:1000});
+      rt.socket.emit({type:'murmwick.live_reasoning',delegationId:'leaf',status:'thinking'});
+    });
+    assert.equal(await page.locator('#liveThinking').innerText(), 'Thinking…');
+    await page.evaluate(() => rt.socket.emit({
+      type:'murmwick.live_reasoning',delegationId:'leaf',status:'completed',answer:'A maple leaf.'
+    }));
+    await page.getByText('A maple leaf.', {exact:true}).waitFor();
+    assert.equal(await page.locator('#liveThinking').isVisible(), false);
     await page.locator('#recordRealtime').click();
     await page.waitForFunction(() => !rt.recording && !rt.stopping);
     assert.equal(await page.evaluate(() => testCall.video[0].readyState), 'live');
@@ -141,11 +161,14 @@ async function run(browser, width, height) {
       document.getElementById('livePreview').currentTime > 0.1);
     assert.equal((await video.innerText()).trim(), '关闭视频');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.evaluate(() => rt.socket.emit({type:'murmwick.live_reasoning',delegationId:'next',status:'thinking'}));
+    assert.equal(await page.locator('#liveThinking').innerText(), '正在思考…');
     if (process.env.MURMWICK_SCREENSHOTS)
       await page.screenshot({path: path.join(process.env.MURMWICK_SCREENSHOTS, 'live-' + width + '.png')});
     await page.locator('#endRealtime').click();
     assert.deepEqual(await page.evaluate(() => [testCall.offers, testCall.pcm,
       [...testCall.audio, ...testCall.video].every(track => track.readyState === 'ended')]), [1, 0, true]);
+    assert.equal(await page.locator('#liveThinking').evaluate(el => el.hidden), true);
     assert.deepEqual(errors, []);
     console.log(simulate ? 'Simulated channel, native media controls' : 'Local peer received video', width, height);
   } catch (error) {

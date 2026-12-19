@@ -19,6 +19,88 @@ const LiveMedia = (() => {
     });
   }
 
+  // Transform the preview only. The media sender always gets the original camera track.
+  function previewControls(preview) {
+    const view = $('liveVideoView'), expand = $('liveExpand');
+    const less = $('liveZoomOut'), more = $('liveZoomIn'), reset = $('liveZoomReset');
+    const pointers = new Map();
+    let zoom = 1, x = 0, y = 0, expanded = false;
+    const clamp = (value, bound) => Math.max(-bound, Math.min(bound, value));
+    function scale(value) {
+      zoom = Math.min(4, Math.max(1, value));
+      x = clamp(x, (zoom - 1) * preview.clientWidth / 2);
+      y = clamp(y, (zoom - 1) * preview.clientHeight / 2);
+      preview.style.setProperty('--magnification', zoom);
+      preview.style.setProperty('--pan-x', x + 'px');
+      preview.style.setProperty('--pan-y', y + 'px');
+      preview.classList.toggle('magnified', zoom > 1);
+      reset.textContent = Number(zoom.toFixed(1)) + '×';
+      less.disabled = zoom === 1;
+      more.disabled = zoom === 4;
+    }
+    function label() {
+      const text = t(expanded ? '收起预览' : '放大预览');
+      expand.setAttribute('aria-label', text);
+      expand.title = text;
+    }
+    function layout(open) {
+      expanded = open;
+      view.classList.toggle('expanded', open);
+      expand.setAttribute('aria-expanded', String(open));
+      label();
+      scale(zoom);
+    }
+    function restore() {
+      pointers.clear();
+      zoom = 1;
+      layout(false);
+    }
+    function escape(event) {
+      if (event.key !== 'Escape' || view.hidden || (!expanded && zoom === 1)) return;
+      event.preventDefault();
+      restore();
+    }
+    function distance() {
+      const [a, b] = pointers.values();
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+    expand.onclick = () => layout(!expanded);
+    more.onclick = () => scale(zoom + 0.5);
+    less.onclick = () => scale(zoom - 0.5);
+    reset.onclick = () => scale(1);
+    preview.ondblclick = () => scale(zoom === 1 ? 2 : 1);
+    preview.onwheel = event => {
+      if (event.ctrlKey || event.metaKey || !event.deltaY) return;
+      event.preventDefault();
+      scale(zoom - Math.sign(event.deltaY) * 0.25);
+    };
+    preview.onpointerdown = event => {
+      if (event.button !== 0 || pointers.size >= 2) return;
+      preview.setPointerCapture(event.pointerId);
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    };
+    preview.onpointermove = event => {
+      const previous = pointers.get(event.pointerId);
+      if (!previous) return;
+      const before = pointers.size === 2 ? distance() : 0;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (before) scale(zoom * distance() / before);
+      else {
+        x += event.clientX - previous.x;
+        y += event.clientY - previous.y;
+        scale(zoom);
+      }
+    };
+    preview.onlostpointercapture = event => pointers.delete(event.pointerId);
+    document.addEventListener('keydown', escape);
+    restore();
+    return { label, restore, close() {
+      document.removeEventListener('keydown', escape);
+      expand.onclick = less.onclick = more.onclick = reset.onclick = null;
+      preview.ondblclick = preview.onwheel = preview.onpointerdown = preview.onpointermove = preview.onlostpointercapture = null;
+    } };
+  }
+
   function create(stream, { started, failed }) {
     const peer = new RTCPeerConnection();
     const microphone = peer.addTrack(stream.getAudioTracks()[0], stream);
@@ -26,6 +108,7 @@ const LiveMedia = (() => {
     const events = peer.createDataChannel('oai-events');
     const speaker = $('liveSpeaker'), preview = $('livePreview'), button = $('videoRealtime');
     const flip = $('flipRealtime'), status = $('liveVideoStatus');
+    const controls = previewControls(preview);
     let ready = false, enabled = false, closed = false, finishing = false, request = 0, pending = false;
     let camera = null, sharing = false, facing = 'environment', disconnectTimer;
     const active = () => !closed && !finishing;
@@ -43,10 +126,10 @@ const LiveMedia = (() => {
     function report(on) {
       if (events.readyState !== 'open') return;
       const content = on
-        ? 'The camera is on. Use new frames for the current view. Do not announce this change.'
-        : 'The camera is off. Treat previous frames as history. You have no live view. Do not announce this change.';
+        ? 'The caller is sharing the camera. New frames show the current view.'
+        : 'The caller stopped sharing the camera. Earlier frames are history. You have no live view.';
       try {
-        events.send(JSON.stringify({ type: 'session.instructions.append', event_id: crypto.randomUUID(),
+        events.send(JSON.stringify({ type: 'session.thinking.append', event_id: 'camera_' + crypto.randomUUID(),
           delegation_id: null, content }));
       } catch {
         lost();
@@ -61,6 +144,7 @@ const LiveMedia = (() => {
       camera?.stop();
       camera = null;
       preview.srcObject = null;
+      controls.restore();
       flip.hidden = true;
       // Stopping capture is synchronous, even when the sender is shutting down.
       video.sender.replaceTrack(null).catch(() => {});
@@ -120,7 +204,7 @@ const LiveMedia = (() => {
     }
     document.addEventListener('visibilitychange', visibility);
     document.addEventListener('murmwick:languagechanged', updateLabels);
-    function updateLabels() { update(); }
+    function updateLabels() { update(); controls.label(); }
 
     peer.ontrack = ({ track }) => {
       if (!active() || track.kind !== 'audio') return;
@@ -169,6 +253,7 @@ const LiveMedia = (() => {
       document.removeEventListener('visibilitychange', visibility);
       document.removeEventListener('murmwick:languagechanged', updateLabels);
       stopVideo();
+      controls.close();
       button.onclick = flip.onclick = null;
       if (!keepMicrophone) microphone.track?.stop();
       speaker.pause();

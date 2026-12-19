@@ -732,12 +732,44 @@ body:has(#realtimePanel:not([hidden])) .cookie-notice {
 .live-actions #videoRealtime { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
 .live-actions #videoRealtime[aria-pressed=true] { color:#fff; background:#49395f; border-color:#49395f; }
 .live-actions #endRealtime:not(:disabled) { color:#a32f40; border-color:#f3d9dc; background:#fff4f5; }
-.live-actions button:focus-visible,#flipRealtime:focus-visible { outline:3px solid #977aca; outline-offset:2px; }
+.live-actions button:focus-visible,#liveVideoView button:focus-visible { outline:3px solid #977aca; outline-offset:2px; }
 #liveVideoView { position:relative; border-radius:12px; background:#211e27; overflow:hidden; margin-top:10px; }
-#livePreview { display:block; object-fit:contain; width:100%; height:clamp(115px,23dvh,250px); }
-#livePreview.mirror { transform:scaleX(-1); }
-#flipRealtime { position:absolute; bottom:10px; right:10px; width:40px; height:40px; border:1px solid #ffffff60; border-radius:50%; background:#15131dc9; color:#fff; }
-#liveVideoHelp,#liveVideoStatus { margin:5px 0; line-height:1.45; }
+#livePreview {
+  display:block; object-fit:contain; width:100%; height:clamp(145px,23dvh,250px); touch-action:none;
+  transform:translate(var(--pan-x,0),var(--pan-y,0)) scale(var(--magnification,1)) scaleX(var(--mirror,1));
+  cursor:zoom-in;
+}
+#livePreview.mirror { --mirror:-1; }
+#livePreview.magnified { cursor:grab; }
+#livePreview.magnified:active { cursor:grabbing; }
+#liveVideoView.expanded:not([hidden]) { float:none; width:100%; margin:0 0 8px; }
+#liveVideoView.expanded #livePreview { height:clamp(155px,42dvh,560px); }
+#liveVideoView button {
+  display:grid; place-items:center; width:36px; height:36px; padding:0; color:#fff;
+  font:600 15px/1 system-ui; border:0; background:transparent; border-radius:50%;
+}
+#liveVideoView button:disabled { opacity:.45; }
+#liveVideoView button:not(:disabled):hover { background:#42364ef2; }
+#liveVideoView #flipRealtime,#liveVideoView #liveExpand,#liveZoom {
+  position:absolute; right:8px; top:8px; border:1px solid #ffffff50; background:#15131ddd;
+}
+#liveVideoView #flipRealtime { right:auto; left:8px; }
+#liveExpand[aria-expanded=true] svg { transform:rotate(180deg); }
+#liveExpand[aria-expanded=true] path { d:path("M4 9h5V4m6 0v5h5M9 20v-5H4m16 0h-5v5"); }
+#liveVideoView #liveZoom { display:flex; inset:auto auto 8px 50%; transform:translateX(-50%); border-radius:24px; }
+#liveVideoView #liveZoomReset { font-size:13px; font-variant-numeric:tabular-nums; width:46px; }
+#liveVideoView #liveZoomOut,#liveVideoView #liveZoomIn { font-size:21px; font-weight:400; }
+#liveThinking:not([hidden]) {
+  display:inline-flex; align-items:center; gap:8px; border-radius:20px; padding:6px 12px;
+  font-size:13px; font-weight:600; color:#50376b; background:#f3eefb; margin:5px 0;
+}
+#liveThinking::before {
+  content:''; width:12px; height:12px; border:2px solid #d4c6eb; border-top-color:currentColor;
+  border-radius:50%; animation:live-progress .9s linear infinite;
+}
+@keyframes live-progress { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) { #liveThinking::before { animation:none; } }
+#liveVideoStatus { margin:5px 0; line-height:1.45; }
 #liveVideoStatus:empty { display:none; }
 #realtimePanel:has(#videoRealtime[aria-pressed=true]) #liveVideoStatus { color:#24644c; font-weight:600; }
 #realtimePanel:has(#videoRealtime[aria-pressed=true]) #liveVideoStatus::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; background:#208556; margin-right:6px; }
@@ -746,8 +778,7 @@ body:has(#realtimePanel:not([hidden])) .cookie-notice {
   #realtimePanel { padding-inline:10px; }
   .live-actions button { padding:7px 9px; font-size:11px; }
 }
-#realtimePanel[data-composer-voice="true"]:not([hidden]) ~ .composer,
-#realtimePanel:has(#videoRealtime[aria-pressed=true]) #liveVideoHelp { display:none; }
+#realtimePanel[data-composer-voice="true"]:not([hidden]) ~ .composer { display:none; }
 main:has(#liveVideoView:not([hidden])) .composer-area { max-height:72dvh; padding-bottom:max(.7rem,env(safe-area-inset-bottom)); }
 #realtimePanel:has(#liveVideoView:not([hidden])) .live-actions { position:sticky; top:0; z-index:1; background:white; padding:4px 0; }
 #realtimePanel:has(#liveVideoView:not([hidden])) #realtimeNotice { margin:4px 0 8px; }

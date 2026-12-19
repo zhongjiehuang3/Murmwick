@@ -681,7 +681,7 @@ $('chatForm').addEventListener('submit', async event => {
       result=await response.json().catch(()=>({error:t("服务暂时不可用（HTTP {0}），请稍后重试。",response.status)}));
       requireRequestOwner();
       StarProviderOperations.observe(operation.id,result,{keepActive:true});
-      if(['CLUSTER_UNAVAILABLE','OPERATION_PENDING'].includes(result.code)||['CLUSTER_UNAVAILABLE','OPERATION_PENDING'].includes(result.storageErrorCode))setClusterAvailability(false);
+      if(result.code==='CLUSTER_UNAVAILABLE'||result.storageErrorCode==='CLUSTER_UNAVAILABLE')setClusterAvailability(false);
       if(!response.ok||(!result.text&&result.stopped!==true&&!(result.outputLimited===true&&result.text==='')))throw new Error(result.code==='CLUSTER_UNAVAILABLE'?t('服务器故障，请等待恢复'):(result.error||result.message||t("模型没有返回文本。")));
       if(answer.thinkingSeconds==null)answer.thinkingSeconds=(performance.now()-started)/1000;reveal.append(task==='image'||task==='speech'?uiText(result.text):result.text);
     }

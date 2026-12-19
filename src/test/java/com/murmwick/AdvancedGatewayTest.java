@@ -338,7 +338,8 @@ class AdvancedGatewayTest {
         assertEquals("d1", message.path("delegation_id").asText());
         assertEquals("The checked result is 42.", message.path("content").asText());
         assertEquals(1, calls.get());
-        assertFalse(down.stream().anyMatch(text -> text.contains("\"status\":\"completed\"")));
+        assertTrue(down.stream().anyMatch(text -> text.contains("\"status\":\"completed\"")
+                && text.contains("\"answer\":\"The checked result is 42.\"")));
         bridge.receiveUpstream(
                 ModelGateway.JSON
                         .createObjectNode()

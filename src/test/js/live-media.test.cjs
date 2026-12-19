@@ -7,7 +7,8 @@ const source = fs.readFileSync(require.resolve('../../main/webapp/live-media.js'
 
 function harness(sdp = 'v=0\r\na=candidate:fixture\r\nm=video 9\r\na=rtpmap:102 H264/90000\r\n') {
   const handlers = {}, nodes = {}, sent = [], requests = [];
-  const $ = id => nodes[id] ??= { classList: { toggle() {} }, setAttribute(k, v) { this[k] = v; },
+  const $ = id => nodes[id] ??= { classList: { toggle(k, on) { this[k] = on; } }, clientWidth: 400, clientHeight: 200,
+    style: { setProperty(k, v) { this[k] = v; } }, setPointerCapture() {}, setAttribute(k, v) { this[k] = v; },
     async play() {}, pause() {} };
   const makeTrack = () => ({ readyState: 'live', stop() { this.readyState = 'ended'; },
     addEventListener(name, fn) { this[name] = fn; } });
@@ -105,4 +106,37 @@ test('missing H.264 or ICE candidates allows voice fallback without losing micro
     assert.equal(h.mic.readyState, 'live');
     assert.equal(h.requests.length, 0);
   }
+});
+
+test('preview zoom, pinch, expand and reset never replace the shared track', async () => {
+  const h = harness(), el = h.$, preview = el('livePreview');
+  h.start();
+  const pending = h.click(), track = h.requests[0]();
+  await pending;
+  assert.equal(h.sent[0].type, 'session.thinking.append');
+  assert.equal(h.sent[0].delegation_id, null);
+  el('liveZoomIn').onclick();
+  assert.equal(el('liveZoomReset').textContent, '1.5×');
+  el('liveZoomOut').onclick();
+  assert.equal(el('liveZoomOut').disabled, true);
+  preview.onpointerdown({button:0, pointerId:1, clientX:0, clientY:0});
+  preview.onpointerdown({button:0, pointerId:2, clientX:100, clientY:0});
+  preview.onpointermove({pointerId:2, clientX:200, clientY:0});
+  assert.equal(el('liveZoomReset').textContent, '2×');
+  preview.onlostpointercapture({pointerId:2});
+  preview.onpointermove({pointerId:1, clientX:300, clientY:20});
+  assert.equal(preview.style['--pan-x'], '200px');
+  el('liveExpand').onclick();
+  assert.equal(el('liveExpand')['aria-expanded'], 'true');
+  h.handlers.keydown({key:'Escape', preventDefault() {}});
+  assert.equal(el('liveZoomReset').textContent, '1×');
+  assert.equal(el('liveExpand')['aria-expanded'], 'false');
+  for (let i=0;i<9;i++) el('liveZoomIn').onclick();
+  assert.equal(el('liveZoomIn').disabled, true);
+  assert.equal(h.sender.track, track);
+  assert.equal(h.sent.length, 1);
+  h.rtc.close();
+  assert.equal(h.handlers.keydown, undefined);
+  assert.equal(el('liveZoomReset').textContent, '1×');
+  assert.equal(preview.onpointermove, null);
 });
