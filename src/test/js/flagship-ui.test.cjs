@@ -8,7 +8,7 @@ const web = path.join(__dirname, '../../main/webapp'),
 test('only Live and Astra are offered and creation controls are gone', () => {
   const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
   const catalog = JSON.parse(fs.readFileSync(path.join(web, '../resources/catalog.json'), 'utf8'));
-  assert.deepEqual(catalog.models.map(m => m.id).sort(), ['gpt-6.3-astra', 'gpt-live-1.1']);
+  assert.deepEqual(catalog.models.map(m => m.id).sort(), ['gpt-6.3-astra', 'gpt-live-1.2']);
   assert.deepEqual(Object.keys(catalog.chatModes), ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.doesNotMatch(
     html,

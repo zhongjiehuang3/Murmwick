@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 data = json.loads((ROOT / 'research/official-models.json').read_text(encoding='utf-8'))
 chat, live = data['models']
 assert [p['id'] for p in data['providers']] == ['openai']
-assert [chat['id'], live['id']] == ['gpt-6.3-astra', 'gpt-live-1.1']
+assert [chat['id'], live['id']] == ['gpt-6.3-astra', 'gpt-live-1.2']
 for model in data['models']:
     assert model['provider'] == model['vendor'] == 'openai'
     assert model['uid'] == 'openai|' + model['id']

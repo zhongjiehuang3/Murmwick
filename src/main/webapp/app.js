@@ -67,7 +67,7 @@ async function deleteChat(chat) {
 }
 function modelTitle(id){
   if(id==='gpt-6.3-astra')return 'GPT-6.3 Astra';
-  if(id==='gpt-live-1.1')return 'GPT-Live 1.1';
+  if(id==='gpt-live-1.2')return 'GPT-Live 1.2';
   return id;
 }
 function updateConnection() {
@@ -198,7 +198,7 @@ function configureModel(keepAttachments = false) {
 }
 function webSearchSupported() {
   const m=selectedModel(), task=$('task').value;
-  return m?.provider==='openai' && (task==='chat'&&m.id==='gpt-6.3-astra'||task==='realtime'&&m.id==='gpt-live-1.1');
+  return m?.provider==='openai' && (task==='chat'&&m.id==='gpt-6.3-astra'||task==='realtime'&&m.id==='gpt-live-1.2');
 }
 function refreshSearchControls() {
   const help=t('允许 Murmwick 自动搜索网页来回答问题。搜索可能产生费用。');
@@ -262,7 +262,7 @@ function configureTask(keepAttachments = false) {
     select.append(...m.voices.map((voice,index)=>{
       const value=typeof voice==='string'?voice:JSON.stringify(voice);
       if(task!=='realtime')return new Option(value,value);
-      const pattern=m.id==='gpt-live-1.1'&&Object.hasOwn(liveVoiceLabels,value)?liveVoiceLabels[value]:null;
+      const pattern=m.id==='gpt-live-1.2'&&Object.hasOwn(liveVoiceLabels,value)?liveVoiceLabels[value]:null;
       const text=pattern?t(pattern,value[0].toUpperCase()+value.slice(1)):t('音色 {0}',index+1);
       return new Option(text,value);
     }));
@@ -955,7 +955,7 @@ async function init() {
 init();
 function element(tag,text,className){const e=document.createElement(tag);if(text!==undefined)e.textContent=['pre','code'].includes(tag)?text:uiText(text);if(className)e.className=className;return e;}
 function setupLibrary(){
-  $('libraryStats').textContent=t('文字对话和图片理解使用 GPT-6.3 Astra，实时语音使用 GPT-Live-1.1。');
+  $('libraryStats').textContent=t('文字对话和图片理解使用 GPT-6.3 Astra，实时语音使用 GPT-Live-1.2。');
   $('coverageNotice').textContent=catalog.coverage;
 }
 

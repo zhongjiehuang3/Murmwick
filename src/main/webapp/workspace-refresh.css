@@ -725,3 +725,33 @@ body:has(#realtimePanel:not([hidden])) .cookie-notice {
 #accountSettings #settingsStatus:empty { display: none; }
 #accountSettings .account-dialog-actions { border-top: 1px solid #e9e3ee; padding-top: 1rem; }
 #accountMenu #accountLogout { color: #923858; }
+
+/* Keep the camera state and stop control visible even with voice settings collapsed. */
+#realtimePanel .live-actions { align-items:center; gap:6px; margin:9px 0 6px; }
+.live-actions button { min-height:36px; border-radius:18px; font-size:12px; }
+.live-actions #videoRealtime { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+.live-actions #videoRealtime[aria-pressed=true] { color:#fff; background:#49395f; border-color:#49395f; }
+.live-actions #endRealtime:not(:disabled) { color:#a32f40; border-color:#f3d9dc; background:#fff4f5; }
+.live-actions button:focus-visible,#flipRealtime:focus-visible { outline:3px solid #977aca; outline-offset:2px; }
+#liveVideoView { position:relative; border-radius:12px; background:#211e27; overflow:hidden; margin-top:10px; }
+#livePreview { display:block; object-fit:contain; width:100%; height:clamp(115px,23dvh,250px); }
+#livePreview.mirror { transform:scaleX(-1); }
+#flipRealtime { position:absolute; bottom:10px; right:10px; width:40px; height:40px; border:1px solid #ffffff60; border-radius:50%; background:#15131dc9; color:#fff; }
+#liveVideoHelp,#liveVideoStatus { margin:5px 0; line-height:1.45; }
+#liveVideoStatus:empty { display:none; }
+#realtimePanel:has(#videoRealtime[aria-pressed=true]) #liveVideoStatus { color:#24644c; font-weight:600; }
+#realtimePanel:has(#videoRealtime[aria-pressed=true]) #liveVideoStatus::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; background:#208556; margin-right:6px; }
+#liveSpeaker { max-width:100%; }
+@media(max-width:600px) {
+  #realtimePanel { padding-inline:10px; }
+  .live-actions button { padding:7px 9px; font-size:11px; }
+}
+#realtimePanel[data-composer-voice="true"]:not([hidden]) ~ .composer,
+#realtimePanel:has(#videoRealtime[aria-pressed=true]) #liveVideoHelp { display:none; }
+main:has(#liveVideoView:not([hidden])) .composer-area { max-height:72dvh; padding-bottom:max(.7rem,env(safe-area-inset-bottom)); }
+#realtimePanel:has(#liveVideoView:not([hidden])) .live-actions { position:sticky; top:0; z-index:1; background:white; padding:4px 0; }
+#realtimePanel:has(#liveVideoView:not([hidden])) #realtimeNotice { margin:4px 0 8px; }
+@media(min-width:740px) {
+  #realtimePanel:has(#liveVideoView:not([hidden])) { display:flow-root; padding-block:8px; }
+  #liveVideoView:not([hidden]) { float:right; width:42%; margin:0 0 0 1rem; }
+}

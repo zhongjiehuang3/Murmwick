@@ -44,7 +44,7 @@ public static class ModelCatalog
             .DistinctBy(model => model.Id).ToArray();
     // These tools call their own endpoints. The web chat picker deliberately omits them.
     public const string TranscriptionModel = "gpt-transcribe";
-    public const string Live = "gpt-live-1.1";
+    public const string Live = "gpt-live-1.2";
     public const string RealtimeMini = "gpt-realtime-2.1-mini";
     public static IReadOnlyList<CatalogModel> ImageModels { get; } =
     [
@@ -53,7 +53,7 @@ public static class ModelCatalog
     ];
     public static IReadOnlyList<CatalogModel> RealtimeModels { get; } =
     [
-        new(Live, "GPT-Live 1.1", []),
+        new(Live, "GPT-Live 1.2", []),
         new("gpt-realtime-2.1", "GPT-Realtime 2.1", []),
         new(RealtimeMini, "GPT-Realtime 2.1 Mini", [])
     ];

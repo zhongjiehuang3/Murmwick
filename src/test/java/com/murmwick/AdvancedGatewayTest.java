@@ -67,18 +67,18 @@ class AdvancedGatewayTest {
                         },
                         operation);
         bridge.receive(
-                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.1\",\"apiKey\":\"test-key\",\"voice\":\"marin\",\"transcriptMode\":\"conversation\",\"parameters\":{\"instructions\":\"Be concise.\"}}");
+                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.2\",\"apiKey\":\"test-key\",\"voice\":\"marin\",\"transcriptMode\":\"conversation\",\"parameters\":{\"instructions\":\"Be concise.\"}}");
         JsonNode start = ModelGateway.JSON.readTree(up.get(0));
         assertEquals("session.start", start.path("type").asText());
-        assertEquals("gpt-live-1.1", start.path("session").path("model").asText());
+        assertEquals("gpt-live-1.2", start.path("session").path("model").asText());
         assertEquals(
                 24000, start.path("session").path("audio").path("format").path("rate").asInt());
         assertEquals(
                 "marin", start.path("session").path("audio").path("output").path("voice").asText());
-        assertEquals("wss://api.openai.com/v1/live/sessions", ApiRoutes.realtime("gpt-live-1.1"));
+        assertEquals("wss://api.openai.com/v1/live/sessions", ApiRoutes.realtime("gpt-live-1.2"));
         String identity = start.path("session").path("instructions").asText();
         assertTrue(identity.contains("Be concise."));
-        assertTrue(identity.contains("gpt-live-1.1"));
+        assertTrue(identity.contains("gpt-live-1.2"));
         assertTrue(identity.contains("gpt-6.3-astra"));
         assertTrue(identity.contains("separate Responses backend"));
         incoming.get().accept("{\"type\":\"session.started\"}");
@@ -122,7 +122,7 @@ class AdvancedGatewayTest {
                             public void close() {}
                         },
                         (model, key, receive, closed, failed) -> {
-                            assertEquals("gpt-live-1.1", model);
+                            assertEquals("gpt-live-1.2", model);
                             incoming.set(receive);
                             return CompletableFuture.completedFuture(
                                     new RealtimeBridge.Socket() {
@@ -135,10 +135,10 @@ class AdvancedGatewayTest {
                                     });
                         });
         bridge.receive(
-                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.1\",\"apiKey\":\"test-key\",\"effort\":\"xhigh\"}");
+                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.2\",\"apiKey\":\"test-key\",\"effort\":\"xhigh\"}");
         JsonNode session = ModelGateway.JSON.readTree(upstream.get(0)).path("session");
-        assertEquals("wss://api.openai.com/v1/live/sessions", ApiRoutes.realtime("gpt-live-1.1"));
-        assertEquals("gpt-live-1.1", session.path("model").asText());
+        assertEquals("wss://api.openai.com/v1/live/sessions", ApiRoutes.realtime("gpt-live-1.2"));
+        assertEquals("gpt-live-1.2", session.path("model").asText());
         assertTrue(session.path("instructions").asText().contains("multi-step reasoning"));
         JsonNode backend = session.path("delegation").path("responses");
         assertEquals("gpt-6.3-astra", backend.path("model").asText());
@@ -185,7 +185,7 @@ class AdvancedGatewayTest {
                                 public void close() {}
                             },
                             (model, key, receive, closed, failed) -> {
-                                assertEquals("gpt-live-1.1", model);
+                                assertEquals("gpt-live-1.2", model);
                                 return CompletableFuture.completedFuture(
                                         new RealtimeBridge.Socket() {
                                             public CompletionStage<Void> send(String text) {
@@ -201,7 +201,7 @@ class AdvancedGatewayTest {
                             .createObjectNode()
                             .put("type", "murmwick.connect")
                             .put("provider", "openai")
-                            .put("model", "gpt-live-1.1")
+                            .put("model", "gpt-live-1.2")
                             .put("apiKey", "test-key")
                             .put("voice", "marin")
                             .put("chatMode", choice[0])
@@ -213,7 +213,7 @@ class AdvancedGatewayTest {
             }
             assertEquals(1, sent.size(), choice[0]);
             JsonNode session = ModelGateway.JSON.readTree(sent.get(0)).path("session");
-            assertEquals("gpt-live-1.1", session.path("model").asText());
+            assertEquals("gpt-live-1.2", session.path("model").asText());
             assertEquals("marin", session.path("audio").path("output").path("voice").asText());
             JsonNode backend = session.path("delegation").path("responses");
             assertEquals(choice[1], backend.path("model").asText(), choice[0]);
@@ -290,7 +290,7 @@ class AdvancedGatewayTest {
                             public void close() {}
                         },
                         (model, key, incoming, closed, failed) -> {
-                            assertEquals("gpt-live-1.1", model);
+                            assertEquals("gpt-live-1.2", model);
                             return CompletableFuture.completedFuture(
                                     new RealtimeBridge.Socket() {
                                         public CompletionStage<Void> send(String frame) {
@@ -316,11 +316,11 @@ class AdvancedGatewayTest {
 
         bridge.receive(
                 """
-            {"type":"murmwick.connect","provider":"openai","model":"gpt-live-1.1","apiKey":"test-key",
+            {"type":"murmwick.connect","provider":"openai","model":"gpt-live-1.2","apiKey":"test-key",
              "voice":"marin","chatMode":"max","webSearch":true,"visualExplanations":true}
             """);
         JsonNode session = ModelGateway.JSON.readTree(up.get(0)).path("session");
-        assertEquals("gpt-live-1.1", session.path("model").asText());
+        assertEquals("gpt-live-1.2", session.path("model").asText());
         assertEquals("marin", session.path("audio").path("output").path("voice").asText());
         assertEquals("client", session.path("delegation").path("type").asText());
         assertFalse(session.path("delegation").has("responses"));
@@ -407,7 +407,7 @@ class AdvancedGatewayTest {
                                         }),
                         op);
         bridge.receive(
-                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.1\",\"apiKey\":\"key\"}");
+                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.2\",\"apiKey\":\"key\"}");
         bridge.close(false);
         assertEquals(Boolean.TRUE, uncertain.get());
     }
@@ -439,7 +439,7 @@ class AdvancedGatewayTest {
                                     });
                         });
         bridge.receive(
-                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.1\",\"apiKey\":\"test-key\",\"webSearch\":true,\"parameters\":{\"instructions\":\"Be concise.\"}}");
+                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.2\",\"apiKey\":\"test-key\",\"webSearch\":true,\"parameters\":{\"instructions\":\"Be concise.\"}}");
         JsonNode session = ModelGateway.JSON.readTree(up.get(0)).path("session"),
                 responses = session.path("delegation").path("responses");
         assertEquals("gpt-6.3-astra", responses.path("model").asText());
@@ -475,7 +475,7 @@ class AdvancedGatewayTest {
         assertFalse(String.join("", down).contains("do-not-relay"));
         bridge.close(true);
         ObjectNode noSearch =
-                RealtimeBridge.sessionConfig(Catalog.find("openai", "gpt-live-1.1"), "");
+                RealtimeBridge.sessionConfig(Catalog.find("openai", "gpt-live-1.2"), "");
         assertFalse(noSearch.path("session").path("delegation").path("responses").has("tools"));
     }
 
@@ -505,7 +505,7 @@ class AdvancedGatewayTest {
                                     });
                         });
         bridge.receive(
-                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.1\",\"apiKey\":\"key\",\"webSearch\":true}");
+                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.2\",\"apiKey\":\"key\",\"webSearch\":true}");
         incoming.get().accept("{\"type\":\"session.started\"}");
         String valid =
                 "{\"type\":\"response.event\",\"delegation_id\":\"d1\",\"event\":{\"type\":\"response.output_text.annotation.added\",\"annotation\":{\"type\":\"url_citation\",\"url\":\"https://example.com/page\",\"title\":\"Example\\nTitle\"}}}";
@@ -636,7 +636,7 @@ class AdvancedGatewayTest {
                         },
                         op);
         bridge.receive(
-                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.1\",\"apiKey\":\"key\"}");
+                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.2\",\"apiKey\":\"key\"}");
         incoming.get().accept("{\"type\":\"session.started\"}");
         browserGone.set(true);
         bridge.disconnected(true);
@@ -698,7 +698,7 @@ class AdvancedGatewayTest {
                         },
                         op);
         bridge.receive(
-                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.1\",\"apiKey\":\"key\"}");
+                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.2\",\"apiKey\":\"key\"}");
         incoming.get().accept("{\"type\":\"session.started\"}");
         bridge.disconnected(false);
         assertTrue(up.get(1).contains("session.close"));
@@ -736,7 +736,7 @@ class AdvancedGatewayTest {
                                     });
                         });
         bridge.receive(
-                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.1\",\"apiKey\":\"key\"}");
+                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.2\",\"apiKey\":\"key\"}");
         incoming.get().accept("{\"type\":\"session.started\"}");
         bridge.receive("{\"type\":\"input_audio_buffer.append\",\"audio\":\"AAA=\"}");
         bridge.receive("{\"type\":\"input_audio_buffer.append\",\"audio\":\"AAA=\"}");
@@ -797,7 +797,7 @@ class AdvancedGatewayTest {
                         },
                         (a, b, c, d, e) -> pending);
         bridge.receive(
-                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.1\",\"apiKey\":\"test-key\"}");
+                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.2\",\"apiKey\":\"test-key\"}");
         bridge.close();
         pending.complete(
                 new RealtimeBridge.Socket() {

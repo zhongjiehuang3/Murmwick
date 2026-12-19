@@ -9,6 +9,6 @@ The current provider, model, task, reasoning effort and web-search choice are re
 | Capability | Implemented controls |
 | --- | --- |
 | GPT-6.3 Astra | Low, Medium (default), High, Extra High and Maximum. Optional web search and model-specific output controls. |
-| GPT-Live-1.1 | Live voice, accent, web search and Astra delegation. Microphone access is required. |
+| GPT-Live-1.2 | Voice, accent, web search and Astra delegation. Microphone access is required. Video is optional and opens the camera only on request. |
 
 See the [current catalogue](model-catalog.md) for parameter values and Live delegation behavior. Browser labels are translated. The server validates the model ID, task and settings independently.

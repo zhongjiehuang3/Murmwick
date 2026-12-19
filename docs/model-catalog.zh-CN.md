@@ -6,10 +6,10 @@ Murmwick 接受两个 OpenAI 模型作为新请求。保存的消息保留原始
 
 | 模型 | 使用 | 推理 |
 | --- | --- | --- |
-| [GPT-6.3 阿斯特拉语Name](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | 文本、图像输入和可选的网页搜索 | `low`, `medium`, `high`, `xhigh`, `max` |
-| [GPT-Live-1.1](https://developers.openai.com/api/docs/models/gpt-live-1.1) | 实时语音 | 复杂的请求可以委托给Astra |
+| [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | 文本、图像输入和可选的网页搜索 | `low`, `medium`, `high`, `xhigh`, `max` |
+| [GPT-Live-1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2) | 语音对话和可选的实时摄像头输入 | 复杂请求可委托给 Astra |
 
-该 [实时会话 API](https://developers.openai.com/api/reference/resources/live/methods/create) 通过下放权力管理 `xhigh`. 对于 Maximum, Murmwick 通过将对话记录发送到 Astra 来处理客户端委派请求，并且 `reasoning.effort=max` 并将语音回应笔记返回到Live。委托和网络搜索可能会产生额外费用。
+[实时会话 API](https://developers.openai.com/api/reference/resources/live/methods/create) 支持最高至 `xhigh` 的托管委托。选择最高档时，Murmwick 将对话转写交给 Astra（`reasoning.effort=max`），并将答案要点返回给 Live。委托与联网搜索可能产生额外费用。
 
 目录不包括单独听写、媒体生成、嵌入和批处理模型。文件生成使用文本答案。浏览器验证完整的文件块并将多文件项目或请求的存档打包为 ZIP。每个交付品限制为 4 MiB,最多 48 个文本条目。生成的代码存储为数据，并且从不由应用程序运行。
 

@@ -51,7 +51,7 @@ final class ProviderTransportPolicy {
         catch(TimeoutException timeout){pending.cancel(true);throw new java.net.SocketTimeoutException("Provider response timed out");}
         catch(ExecutionException failed){Throwable cause=failed.getCause();if(cause instanceof IOException io)throw io;throw new IOException("Provider request failed",cause);}
     }
-    private static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
+    static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
         final int limit;final ByteArrayOutputStream bytes=new ByteArrayOutputStream();final CompletableFuture<byte[]> result=new CompletableFuture<>();Flow.Subscription subscription;
         LimitedBody(int limit){if(limit<0)throw new IllegalArgumentException();this.limit=limit;}
         public CompletionStage<byte[]> getBody(){return result;}

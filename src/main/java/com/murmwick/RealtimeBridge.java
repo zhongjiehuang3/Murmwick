@@ -16,7 +16,12 @@ import java.util.function.*;
 final class RealtimeBridge {
     interface Socket { CompletionStage<Void> send(String text); void close(); }
     interface Downstream { CompletionStage<Void> send(String text); void close(); }
-    interface Connector { CompletableFuture<Socket> open(String model,String key,Consumer<String> receive,Runnable closed,Consumer<Throwable> failed); }
+    interface Connector {
+        CompletableFuture<Socket> open(String model,String key,Consumer<String> receive,Runnable closed,Consumer<Throwable> failed);
+        default CompletableFuture<LiveWebRtc.Connection> negotiate(String key,ObjectNode request,Consumer<String> receive,Runnable closed,Consumer<Throwable> failed){
+            return CompletableFuture.failedFuture(new UnsupportedOperationException());
+        }
+    }
     interface Operation {
         void start(JsonNode input)throws Exception;AutoCloseable enter()throws Exception;void verify()throws Exception;default void verifyControl()throws Exception{verify();}default void verifyAudio()throws Exception{}void end(boolean uncertain);String id();String durability();
     }
@@ -30,7 +35,7 @@ final class RealtimeBridge {
     private Socket upstream;
     private CompletableFuture<Void> upChain=CompletableFuture.completedFuture(null), downChain=CompletableFuture.completedFuture(null);
     private int upBytes,downBytes;
-    private boolean explanations;
+    private boolean explanations,webRtc;
     private LiveMaxDelegation liveMax;
     private boolean requested,ready,closed,failed,webSearch,liveClosing,liveConfirmedClosed,downstreamGone,downstreamUncertain,upstreamSendFailed;
     private final Map<String,List<String>> liveExplanations=new LinkedHashMap<>();
@@ -56,7 +61,7 @@ final class RealtimeBridge {
     private synchronized void endIdleInput(){
         if(idleEnded||closed)return;idleEnded=true;
         sendDown("{\"type\":\"murmwick.session_ended\"}");
-        if(ready)startLiveClose();else close(true);
+        if(ready||webRtc&&upstream!=null)startLiveClose();else close(true);
     }
     synchronized void receive(String text){
         if(closed||idleEnded)return;lastActivity=System.currentTimeMillis();
@@ -93,14 +98,31 @@ final class RealtimeBridge {
                 if(e.has("visualExplanations")&&!e.path("visualExplanations").isBoolean())throw new IllegalArgumentException();
                 explanations=e.path("visualExplanations").asBoolean(false);
                 if(explanations)enableExplanations(session);
+                webRtc=e.has("sdp");
+                // SDP contains ephemeral ICE credentials. Keep it out of the durable request identity.
+                ObjectNode offer=webRtc?LiveWebRtc.offer(session,((ObjectNode)e).remove("sdp")):null;
                 operation.start(e);
                 operation.verifyControl();
-                try(AutoCloseable context=operation.enter()){connector.open(model,key,this::receiveUpstream,()->fail("实时连接已结束。"),error->fail("无法连接实时平台，请检查 Key、余额、模型权限和网络。")).whenComplete((socket,error)->{
-                    synchronized(this){
-                        if(error!=null){fail("实时连接失败，请检查 Key、余额和模型权限。");return;}
-                        if(closed){socket.close();return;}upstream=socket;sendUp(config.toString(),true);
+                Runnable disconnected=()->fail("实时连接已结束。");
+                Consumer<Throwable> rejected=error->fail("无法连接实时平台，请检查 Key、余额、模型权限和网络。");
+                try(AutoCloseable context=operation.enter()){
+                    if(webRtc){
+                        connector.negotiate(key,offer,this::receiveUpstream,disconnected,rejected)
+                            .whenComplete(this::negotiated);
+                    }else{
+                        connector.open(model,key,this::receiveUpstream,disconnected,rejected).whenComplete((socket,error)->{
+                            synchronized(this){
+                                if(error!=null){fail("实时连接失败，请检查 Key、余额和模型权限。");return;}
+                                if(closed){socket.close();return;}upstream=socket;sendUp(config.toString(),true);
+                            }
+                        });
                     }
-                });}
+                }
+                return;
+            }
+            if(webRtc&&upstream!=null&&type.equals("murmwick.webrtc.started")&&e.size()==1){
+                // The primary data channel receives session.started even when sideband replay misses it.
+                if(!ready&&!liveClosing)markReady();
                 return;
             }
             if(!ready||upstream==null)throw new IllegalArgumentException();
@@ -116,11 +138,24 @@ final class RealtimeBridge {
                 ObjectNode event=ModelGateway.JSON.createObjectNode().put("type",type.replace("murmwick.","session."));if(e.has("event_id"))event.put("event_id",e.path("event_id").asText());
                 sendUp(event.toString(),true);return;
             }
-            if(!type.equals("input_audio_buffer.append"))throw new IllegalArgumentException();
+            if(webRtc||!type.equals("input_audio_buffer.append"))throw new IllegalArgumentException();
             validateEvent(e,false);
             ObjectNode audio=ModelGateway.JSON.createObjectNode().put("type","session.input_audio.append").put("audio",e.path("audio").asText());
             sendUp(audio.toString(),false);return;
         }catch(Exception ignored){fail("实时操作未获确认或原编号已使用。请查询原结果；新的连接可能再次计费。");}
+    }
+    private synchronized void negotiated(LiveWebRtc.Connection connection,Throwable error){
+        if(error!=null){fail("实时连接失败，请检查 Key、余额和模型权限。");return;}
+        if(closed){connection.socket().close();return;}
+        upstream=connection.socket();
+        try{operation.verifyControl();}
+        catch(Exception expired){failed=true;startLiveClose();return;}
+        sendDown(ModelGateway.JSON.createObjectNode().put("type","murmwick.webrtc.answer")
+            .put("sdp",connection.answer()).toString());
+    }
+    private void markReady(){
+        ready=true;
+        sendDown("{\"type\":\"murmwick.ready\"}");
     }
     private void startLiveClose(){
         if(liveClosing||closed)return;liveClosing=true;
@@ -355,7 +390,7 @@ final class RealtimeBridge {
         }
     }
     private static void applyLiveIdentity(ObjectNode session){
-        appendInstructions(session,"Your voice model is GPT-Live-1.1 (API model ID "+Catalog.LIVE+"). Its separate Responses backend uses "+Catalog.CHAT+
+        appendInstructions(session,"Your voice model is GPT-Live-1.2 (API model ID "+Catalog.LIVE+"). Its separate Responses backend uses "+Catalog.CHAT+
             ". If asked which model you are, distinguish the voice model from the backend.");
         appendInstructions(session,
             "Handle greetings, ordinary conversation, and simple questions directly. Generate <|SpawnThinking|> for multi-step reasoning, careful calculations, nontrivial code, or detailed comparisons. Wait for the delegated result before answering that request. Explain the useful result naturally in the user's language. If delegation fails, state that you could not complete the check.");
@@ -522,7 +557,9 @@ final class RealtimeBridge {
             if(idleEnded){if(type.equals("error"))close(true);return;}
             if(liveMax!=null&&handleLiveMaxEvent(event,type))return;
             if(type.equals("error")){String code=event.path("error").path("code").asText();if(!code.matches("[a-zA-Z0-9_-]{1,80}"))code="provider_error";ObjectNode error=ModelGateway.JSON.createObjectNode().put("type","murmwick.error").put("message","实时平台拒绝本次操作（"+code+"）。请检查输入或账户权限。");String id=event.path("error").path("client_event_id").asText();if(id.matches("[A-Za-z0-9_-]{1,150}"))error.put("client_event_id",id);if(code.equals("responses_validation_failed"))error.put("errorCode",code);sendDown(error.toString());return;}
-            if(type.equals("session.started")){if(!ready){ready=true;sendDown("{\"type\":\"murmwick.ready\"}");}return;}
+            if(type.equals("session.started")){if(!webRtc&&!ready)markReady();return;}
+            // The sideband mirrors media. Never play or forward a second copy.
+            if(webRtc&&(type.equals("session.input_audio.append")||type.equals("session.output_audio.delta")))return;
             if(type.equals("session.delegation.created")){
                 String id=event.path("delegation").path("id").asText();
                 sendLiveReasoning(id,"thinking");
@@ -599,7 +636,7 @@ final class RealtimeBridge {
     }
     synchronized void fail(String message){
         if(closed)return;failed=true;
-        if(ready&&upstream!=null){
+        if((ready||webRtc)&&upstream!=null){
             if(!downstreamGone)sendDown(ModelGateway.JSON.createObjectNode().put("type","murmwick.error").put("message",message).toString());
             startLiveClose();return;
         }
@@ -607,15 +644,16 @@ final class RealtimeBridge {
     }
     synchronized void disconnected(boolean uncertain){
         downstreamGone=true;downstreamUncertain|=uncertain;
-        if(ready&&!closed&&upstream!=null){startLiveClose();return;}
+        if((ready||webRtc)&&!closed&&upstream!=null){startLiveClose();return;}
         close(uncertain);
     }
     synchronized void close(){close(true);}
     synchronized void close(boolean uncertain){if(closed)return;closed=true;if(liveMax!=null){liveMax.cancel();liveMax=null;}liveCitations.clear();liveExplanations.clear();liveExplanationOffsets.clear();try{if(upstream!=null)upstream.close();}catch(RuntimeException ignored){}try{downstream.close();}finally{operation.end(uncertain||downstreamUncertain||failed||(requested&&!liveConfirmedClosed));}}
     static Connector network(HttpClient client){
-        return (model,key,receive,closed,failed)->{
-            URI uri=URI.create(ApiRoutes.realtime(model));
-            try{ProviderOperations.beforeExternal();}catch(IOException unavailable){return CompletableFuture.failedFuture(unavailable);}ProviderOperations.Ticket live=ProviderOperations.current();
+        return new LiveWebRtc(client);
+    }
+    static CompletableFuture<Socket> openSocket(HttpClient client,URI uri,String key,ProviderOperations.Ticket live,
+                                                 Consumer<String> receive,Runnable closed,Consumer<Throwable> failed){
             WebSocket.Listener listener=new WebSocket.Listener(){
                 final StringBuilder fragment=new StringBuilder();
                 public void onOpen(WebSocket socket){socket.request(1);}
@@ -630,6 +668,5 @@ final class RealtimeBridge {
                 public CompletionStage<Void> send(String text){if(!live.active())return CompletableFuture.failedFuture(new IOException("Realtime operation ended"));return ws.sendText(text,true).thenApply(s->null);}
                 public void close(){try{ws.sendClose(1000,"Session ended").orTimeout(2,TimeUnit.SECONDS).whenComplete((v,e)->ws.abort());}catch(RuntimeException failedClose){ws.abort();}}
             });
-        };
     }
 }

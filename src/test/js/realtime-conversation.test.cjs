@@ -418,13 +418,13 @@ test('voice conversation requests same-session transcription and opens only one 
   assert.equal(requests[0].body.transcriptionLanguage, 'zh');
   assert.equal(ctx.rt.webSearch, true);
   assert.equal(requests[0].body.chatMode, undefined);
-  ctx.selectedModel = () => ({ ...model, id: 'gpt-live-1.1' });
+  ctx.selectedModel = () => ({ ...model, id: 'gpt-live-1.2' });
   ctx.catalog = { chatModes: { high: { effort: 'high' } } };
   ctx.chatModeId = 'high';
   ctx.rt = null;
   await controls.connectRealtime.onclick();
   assert.equal(requests[1].body.chatMode, 'high');
-  assert.equal(requests[1].body.model, 'gpt-live-1.1');
+  assert.equal(requests[1].body.model, 'gpt-live-1.2');
   assert.equal(requests[1].body.voice, 'alloy');
   assert.equal(sockets.length, 2);
 });

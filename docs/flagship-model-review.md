@@ -2,7 +2,7 @@
 
 [English](flagship-model-review.md) · [简体中文](flagship-model-review.zh-CN.md)
 
-The web workspace uses GPT-6.3 Astra for text and image input and GPT-Live-1.1 for voice. Tasks use the selected model. See the [model catalogue](model-catalog.md) for integration details.
+The web workspace uses GPT-6.3 Astra for text and image input and GPT-Live-1.2 for voice with optional live video. Tasks use the selected model. See the [model catalogue](model-catalog.md) for integration details.
 
 Each model entry links to the provider documentation. Prices and limits can change. The current catalogue excludes xAI integrations. Local tests use stubs and cannot confirm paid service availability, account permissions, regional access or production behaviour.
 

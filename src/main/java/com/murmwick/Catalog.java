@@ -10,7 +10,7 @@ final class Catalog {
     static final String OPEN_PROVIDER = "openai";
     static final JsonNode DATA;
     static final String CHAT = "gpt-6.3-astra";
-    static final String LIVE = "gpt-live-1.1";
+    static final String LIVE = "gpt-live-1.2";
     private static final Map<String, JsonNode> INDEX = new HashMap<>();
     static {
         try (InputStream stream = Catalog.class.getResourceAsStream("/catalog.json")) {

@@ -113,7 +113,7 @@ class OfficialApiTest {
                             ApiRoutes.requireOfficial(
                                     URI.create(ApiRoutes.chat(p, p.example, true))));
         assertTrue(
-                ApiRoutes.realtime("gpt-live-1.1")
+                ApiRoutes.realtime("gpt-live-1.2")
                         .startsWith("wss://api.openai.com/v1/live/sessions"));
     }
 

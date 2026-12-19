@@ -18,7 +18,7 @@ public final class SecurityFilter implements Filter {
         res.setHeader("X-Content-Type-Options", "nosniff");
         res.setHeader("X-Frame-Options", "DENY");
         res.setHeader("Referrer-Policy", "no-referrer");
-        res.setHeader("Permissions-Policy", "camera=(), microphone=(self), geolocation=()");
+        res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()");
         res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; media-src 'self' data: https: blob:; connect-src 'self' " + DeploymentConfig.websocketSources() + "; frame-src 'self' https://www.openstreetmap.org; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
         res.setHeader("Cache-Control", "no-store");
         String endpoint=req.getServletPath()+java.util.Objects.toString(req.getPathInfo(),"");

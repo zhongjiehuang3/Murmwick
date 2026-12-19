@@ -97,7 +97,7 @@ class LiveDelegationTest {
                                     .createObjectNode()
                                     .put(
                                             "type",
-                                            requestedModel.startsWith("gpt-live-1.1")
+                                            requestedModel.startsWith("gpt-live-1.2")
                                                     ? "session.started"
                                                     : "session.updated")
                                     .toString());

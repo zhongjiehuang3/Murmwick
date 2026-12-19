@@ -108,7 +108,7 @@ test('Live keeps a continuous transcript together when a source card arrives', (
 });
 test('Live clears a cancelled reasoning notice without clearing a newer one', () => {
   const notices = [],
-    state = { model: { id: 'gpt-live-1.1' } };
+    state = { model: { id: 'gpt-live-1.2' } };
   const ctx = vm.createContext({ rt: state, t: x => x, realtimeNotice: value => notices.push(value) });
   vm.runInContext(section('function rtEvent(event){', "$('connectRealtime').onclick"), ctx);
   const reasoning = (delegationId, status) =>
@@ -124,7 +124,7 @@ test('Live clears a cancelled reasoning notice without clearing a newer one', ()
 });
 test('Live keeps a pause for reasoning in the same answer and splits on an overlapping correction', () => {
   const messages = [],
-    state = { model: { id: 'gpt-live-1.1' } };
+    state = { model: { id: 'gpt-live-1.2' } };
   const ctx = vm.createContext({
     rt: state,
     current: { messages },

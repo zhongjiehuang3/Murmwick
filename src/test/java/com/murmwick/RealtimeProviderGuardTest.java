@@ -68,7 +68,7 @@ class RealtimeProviderGuardTest {
                 .put("operationId", operation)
                 .put("ownerTab", "a".repeat(32))
                 .put("provider", "openai")
-                .put("model", "gpt-live-1.1")
+                .put("model", "gpt-live-1.2")
                 .put("apiKey", "test-only-no-real-api-key")
                 .toString();
     }
@@ -91,7 +91,7 @@ class RealtimeProviderGuardTest {
             var input =
                     (com.fasterxml.jackson.databind.node.ObjectNode)
                             ModelGateway.JSON.readTree(connect(id));
-            input.put("model", "gpt-live-1.1").put("chatMode", "xhigh");
+            input.put("model", "gpt-live-1.2").put("chatMode", "xhigh");
             List<String> sent = new ArrayList<>();
             RealtimeBridge bridge =
                     new RealtimeBridge(

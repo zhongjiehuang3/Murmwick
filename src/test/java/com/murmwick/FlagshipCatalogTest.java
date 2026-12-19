@@ -30,7 +30,7 @@ class FlagshipCatalogTest {
                         .toString());
         assertEquals("wss://api.openai.com/v1/live/sessions", ApiRoutes.realtime(Catalog.LIVE));
         for (String id :
-                List.of(Catalog.CHAT, "gpt-live-1", "gpt-realtime-2.1", "gpt-live-transcribe"))
+                List.of(Catalog.CHAT, "gpt-live-1", "gpt-live-1.1", "gpt-realtime-2.1", "gpt-live-transcribe"))
             assertThrows(ModelGateway.Problem.class, () -> ApiRoutes.realtime(id));
     }
 }

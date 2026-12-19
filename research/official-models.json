@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-12",
+  "updatedAt": "2026-12-18",
   "coverage": "仅收录已接入的模型厂商官方 API；不提供第三方托管、中转或自定义 API 地址。目录不代表涵盖厂商所有模型，实际权限和费用以官方账户为准。",
   "noKeyNotice": "所有接入项都需要对应厂商的官方 API Key；免费额度取决于账户，未核验到无需 Key 的官方公共服务。",
   "models": [
@@ -133,9 +133,9 @@
       "selectionTier": "flagship"
     },
     {
-      "uid": "openai|gpt-live-1.1",
-      "id": "gpt-live-1.1",
-      "name": "GPT-Live-1.1",
+      "uid": "openai|gpt-live-1.2",
+      "id": "gpt-live-1.2",
+      "name": "GPT-Live-1.2",
       "provider": "openai",
       "providerName": "OpenAI",
       "vendor": "openai",
@@ -149,7 +149,9 @@
         "实时语音"
       ],
       "inputs": [
-        "audio"
+        "audio",
+        "text",
+        "video"
       ],
       "outputs": [
         "audio",
@@ -164,16 +166,17 @@
       "cost": "account",
       "requiresKey": true,
       "keyLabel": "OpenAI API Key",
-      "source": "https://developers.openai.com/api/docs/models/gpt-live-1.1",
-      "officialSource": "https://developers.openai.com/api/docs/models/gpt-live-1.1",
+      "source": "https://developers.openai.com/api/docs/models/gpt-live-1.2",
+      "officialSource": "https://developers.openai.com/api/docs/models/gpt-live-1.2",
       "parameterSources": [
-        "https://developers.openai.com/api/docs/guides/voice-websockets"
+        "https://developers.openai.com/api/docs/guides/voice-websockets",
+        "https://developers.openai.com/api/docs/guides/voice-webrtc?api=live#share-video"
       ],
-      "verifiedAt": "2026-11-29",
+      "verifiedAt": "2026-12-18",
       "tags": [
         "官方直连"
       ],
-      "description": "实时语音对话。复杂问题可交给 GPT-6.3 Astra 处理，后台调用另行计费。",
+      "description": "实时语音对话，可选择共享摄像头画面。复杂问题可交给 GPT-6.3 Astra 处理，后台调用另行计费。",
       "execution": "integrated",
       "executionNote": "",
       "workbenchNote": "按时长计费，后台模型调用另行计费。",
@@ -218,7 +221,7 @@
         "image": 0
       },
       "status": "官方直连 · 需对应账户权限",
-      "descriptionEn": "Live voice conversations. GPT-6.3 Astra can handle complex questions for an additional charge.",
+      "descriptionEn": "Live voice with optional camera sharing. GPT-6.3 Astra can handle complex questions for an additional charge.",
       "selectionTier": "flagship"
     }
   ],
@@ -249,13 +252,13 @@
     "primary": {
       "openai": {
         "general": "openai|gpt-6.3-astra",
-        "voice": "openai|gpt-live-1.1"
+        "voice": "openai|gpt-live-1.2"
       }
     },
     "preferredDefault": {
       "openai": {
         "general": "openai|gpt-6.3-astra",
-        "voice": "openai|gpt-live-1.1"
+        "voice": "openai|gpt-live-1.2"
       }
     }
   },

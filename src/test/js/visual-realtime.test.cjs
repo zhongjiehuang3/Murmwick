@@ -458,7 +458,7 @@ test('Live voice keeps visuals with the relevant turn and ignores stale delegati
 test('Live splits a short interjection after a finished sentence and files a late figure under its earlier answer', () => {
   const source = fs.readFileSync(path.join(root, 'advanced.js'), 'utf8'),
     messages = [];
-  const state = { model: { id: 'gpt-live-1.1' }, transcription: false };
+  const state = { model: { id: 'gpt-live-1.2' }, transcription: false };
   const ctx = vm.createContext({
     rt: state,
     StarVisuals: visuals,
@@ -498,7 +498,7 @@ test('Live splits a short interjection after a finished sentence and files a lat
 test('Live immediately frees pending visual slots on each correction and keeps timed cards received before the transcript', () => {
   const source = fs.readFileSync(path.join(root, 'advanced.js'), 'utf8'),
     messages = [];
-  const state = { model: { id: 'gpt-live-1.1' }, transcription: false };
+  const state = { model: { id: 'gpt-live-1.2' }, transcription: false };
   const ctx = vm.createContext({
     rt: state,
     current: { messages },

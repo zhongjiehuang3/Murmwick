@@ -73,7 +73,7 @@ class RealtimeSendTimeoutTest {
         RealtimeBridge bridge =
                 new RealtimeBridge(output, connector, op, request -> null, Runnable::run, 50);
         bridge.receive(
-                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.1\",\"apiKey\":\"test-key\"}");
+                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.2\",\"apiKey\":\"test-key\"}");
         incoming.get().accept("{\"type\":\"session.started\"}");
         bridge.receive("{\"type\":\"input_audio_buffer.append\",\"audio\":\"AAA=\"}");
         bridge.receive("{\"type\":\"input_audio_buffer.append\",\"audio\":\"AAA=\"}");
@@ -116,7 +116,7 @@ class RealtimeSendTimeoutTest {
                                     });
                         });
         bridge.receive(
-                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.1\",\"apiKey\":\"test-key\"}");
+                "{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.2\",\"apiKey\":\"test-key\"}");
         incoming.get().accept("{\"type\":\"session.started\"}");
         incoming.get()
                 .accept(

@@ -87,7 +87,7 @@ test('saved effort survives voice use and obsolete choices fall back to Astra', 
     ['low', 'medium', 'high', 'xhigh', 'max']
   );
   ctx.chatModeId = 'xhigh';
-  ctx.selectProvider('gpt-live-1.1');
+  ctx.selectProvider('gpt-live-1.2');
   assert.equal(controls.task.value, 'realtime');
   ctx.selectProvider('gpt-6.3-astra');
   assert.equal(controls.effort.value, 'xhigh');

@@ -1,0 +1,165 @@
+// Offline browser acceptance check: real WebRTC between two local peers, simulated provider events.
+'use strict';
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const catalog = require('../src/main/resources/catalog.json');
+const web = path.resolve(__dirname, '../src/main/webapp');
+// Chromium fetches worklet modules outside Playwright's page routes.
+const worklet = require('node:fs').readFileSync(path.join(web, 'audio-capture.js'));
+const server = require('node:http').createServer((req, res) => {
+  if (!req.url.startsWith('/audio-capture.js?')) return res.writeHead(404).end();
+  res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(worklet);
+});
+
+// Managed browsers can forbid UDP entirely. Exercise native SDP, tracks and preview with
+// a simulated data channel in that mode, without claiming receipt of network frames.
+const simulate = process.argv.includes('--simulate-channel');
+async function run(browser, width, height) {
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const page = await browser.newPage({ viewport: { width, height } });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', err => errors.push(err.message));
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (!url.pathname.startsWith('/api/')) {
+      const file = path.join(web, url.pathname === '/' ? 'index.html' : url.pathname);
+      return route.fulfill({ path: file, headers: { 'Permissions-Policy': 'camera=(self), microphone=(self)' } });
+    }
+    const input = JSON.parse(route.request().postData() || '{}');
+    const json = {
+      '/api/catalog': catalog, '/api/server': { serverId: 1 }, '/api/cluster-health': { status: 'ready' },
+      '/api/account': { signedIn: false },
+      '/api/guest-session': input.action === 'get' ? { keys: { openai: 'local-fixture' } } :
+        { state: 'COMMITTED', action: input.action, transactionId: input.tx, operationId: crypto.randomUUID() },
+      '/api/provider-operation': { operationState: 'COMPLETED', operationId: input.operationId, durability: 'single' }
+    }[url.pathname] || {};
+    return route.fulfill({ json, headers: { 'X-Four-Project-Durability': 'single' } });
+  });
+  await page.addInitScript(simulate => {
+    const getMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    window.testCall = { video: [], audio: [], offers: 0, pcm: 0, reports: [] };
+    const call = window.testCall;
+    navigator.mediaDevices.getUserMedia = async options => {
+      if (options.video && call.deny) throw new DOMException('Denied', 'NotAllowedError');
+      const stream = await getMedia(options);
+      call.video.push(...stream.getVideoTracks());
+      call.audio.push(...stream.getAudioTracks());
+      return stream;
+    };
+    if (simulate) {
+      const create = RTCPeerConnection.prototype.createDataChannel;
+      RTCPeerConnection.prototype.createDataChannel = function (label) {
+        create.call(this, label);
+        call.local = this;
+        // A placeholder only for the local feature check. Never give it to the other peer.
+        const read = Object.getOwnPropertyDescriptor(RTCPeerConnection.prototype, 'localDescription').get;
+        Object.defineProperty(this, 'localDescription', { get() {
+          const offer = read.call(this);
+          return { sdp: offer.sdp + 'a=candidate:fixture\r\n' };
+        } });
+        return call.events = { readyState: 'open', close() {}, send(text) { call.reports.push(JSON.parse(text)); } };
+      };
+    }
+    window.WebSocket = class {
+      static OPEN = 1;
+      readyState = 1;
+      bufferedAmount = 0;
+      constructor() {
+        setTimeout(() => this.onopen(), 0);
+      }
+      emit(event) { this.onmessage({ data: JSON.stringify(event) }); }
+      async send(text) {
+        const message = JSON.parse(text);
+        if (message.type === 'murmwick.connect') {
+          call.offers++;
+          if (message.model !== 'gpt-live-1.2' || !message.sdp?.includes('m=video') || !message.sdp.includes('H264/'))
+            throw Error('Expected Live 1.2 with H.264');
+          const remote = call.remote = new RTCPeerConnection();
+          remote.ondatachannel = ({ channel }) => {
+            channel.onmessage = event => call.reports.push(JSON.parse(event.data));
+            channel.send(JSON.stringify({ type: 'session.started' }));
+          };
+          await remote.setRemoteDescription({ type: 'offer', sdp: message.sdp.replace('a=candidate:fixture\r\n', '') });
+          await remote.setLocalDescription(await remote.createAnswer());
+          if (remote.iceGatheringState !== 'complete') await new Promise(resolve => {
+            remote.onicegatheringstatechange = () => { if (remote.iceGatheringState === 'complete') resolve(); };
+          });
+          this.emit({ type: 'murmwick.webrtc.answer', sdp: remote.localDescription.sdp });
+          if (simulate) {
+            while (!call.local.remoteDescription) await new Promise(resolve => setTimeout(resolve, 10));
+            call.events.onmessage({ data: JSON.stringify({ type: 'session.started' }) });
+          }
+        } else if (message.type === 'murmwick.webrtc.started') {
+          this.emit({ type: 'murmwick.ready' });
+        } else if (message.type === 'input_audio_buffer.append') call.pcm++;
+        else if (message.type.startsWith('murmwick.input_audio.')) {
+          this.emit({ type: message.type.replace('murmwick.', 'session.') + 'd', client_event_id: message.event_id });
+        } else if (message.type === 'murmwick.close') {
+          this.close();
+        }
+      }
+      close() {
+        this.readyState = 3;
+        call.remote?.close();
+        this.onclose();
+      }
+    };
+  }, simulate);
+  try {
+    await page.goto(origin);
+    await page.locator('#necessaryCookies').click();
+    await page.locator('#startVoice').click();
+    await page.waitForFunction(() => rt?.recording && !document.getElementById('videoRealtime').disabled);
+    assert.equal(await page.evaluate(() => testCall.video.length), 0);
+    const video = page.locator('#videoRealtime');
+    await page.evaluate(() => { testCall.deny = true; });
+    await video.click();
+    await page.waitForFunction(() => document.getElementById('liveVideoStatus').textContent.includes('denied'));
+    await page.evaluate(() => { testCall.deny = false; });
+    await video.click();
+    await page.waitForFunction(() => document.getElementById('livePreview').videoWidth > 0);
+    if (simulate) {
+      assert.equal(await page.evaluate(() => testCall.local.getSenders().some(s => s.track === testCall.video[0])), true);
+    } else await page.waitForFunction(async () => [...(await testCall.remote.getStats()).values()]
+      .some(r => r.type === 'inbound-rtp' && r.kind === 'video' && r.framesDecoded > 1));
+    await page.locator('#recordRealtime').click();
+    await page.waitForFunction(() => !rt.recording && !rt.stopping);
+    assert.equal(await page.evaluate(() => testCall.video[0].readyState), 'live');
+    await page.locator('#recordRealtime').click();
+    await page.waitForFunction(() => rt.recording);
+    await video.click();
+    await page.waitForFunction(() => testCall.reports.length === 2);
+    assert.deepEqual(await page.evaluate(() => [testCall.video[0].readyState, testCall.audio.at(-1).readyState]),
+      ['ended', 'live']);
+    await page.evaluate(() => setLanguage('zh'));
+    assert.equal((await video.innerText()).trim(), '视频');
+    await video.click();
+    await page.waitForFunction(() => testCall.reports.length === 3 &&
+      document.getElementById('livePreview').currentTime > 0.1);
+    assert.equal((await video.innerText()).trim(), '关闭视频');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    if (process.env.MURMWICK_SCREENSHOTS)
+      await page.screenshot({path: path.join(process.env.MURMWICK_SCREENSHOTS, 'live-' + width + '.png')});
+    await page.locator('#endRealtime').click();
+    assert.deepEqual(await page.evaluate(() => [testCall.offers, testCall.pcm,
+      [...testCall.audio, ...testCall.video].every(track => track.readyState === 'ended')]), [1, 0, true]);
+    assert.deepEqual(errors, []);
+    console.log(simulate ? 'Simulated channel, native media controls' : 'Local peer received video', width, height);
+  } catch (error) {
+    console.error(errors, await page.locator('body').innerText().then(s => s.slice(-850)));
+    throw error;
+  } finally { await page.close(); }
+}
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM,
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    await run(browser, 1280, 800);
+    await run(browser, 390, 844);
+  } finally { server.close(); await browser.close(); }
+})().catch(err => { console.error(err); process.exitCode = 1; });

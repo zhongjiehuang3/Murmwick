@@ -24,8 +24,9 @@ final class ApiRoutes {
     static String files(){return ModelGateway.PROVIDERS.get("openai").base+"/files";}
     static String imageEdit(){return ModelGateway.PROVIDERS.get("openai").base+"/images/edits";}
     static boolean liveVoice(String model) { return Catalog.isPublicRealtimeModel(model); }
+    static final String LIVE_SESSIONS = "https://api.openai.com/v1/live/sessions";
     static String realtime(String model){
-        if(!liveVoice(model))throw new ModelGateway.Problem(400,"请选择 GPT-Live-1.1 开始语音对话。");
+        if(!liveVoice(model))throw new ModelGateway.Problem(400,"请选择 GPT-Live-1.2 开始语音对话。");
         return "wss://api.openai.com/v1/live/sessions";
     }
     static String media(JsonNode m,String task,String job){
@@ -62,7 +63,11 @@ final class ApiRoutes {
                 if(m.path("batch").asBoolean()){
                     add(list,"上传批处理文件","POST",files(),false);add(list,"提交批处理","POST",batch(),false);
                     add(list,"读取批次","GET",batch()+"/{jobId}",true);add(list,"读取结果文件","GET",files()+"/{fileId}/content",true);add(list,"列出批次","GET",batch()+"?limit=20",false);
-                }else if(task.equals("realtime"))add(list,"实时语音连接","WebSocket",realtime(id),false);
+                }else if(task.equals("realtime")){
+                    add(list,"实时音视频连接","POST",LIVE_SESSIONS,false);
+                    add(list,"实时会话控制","WebSocket",realtime(id)+"/{session_id}/attach",true);
+                    add(list,"实时语音连接","WebSocket",realtime(id),false);
+                }
                 else if(task.equals("chat"))add(list,"流式文字对话","POST",chat(ModelGateway.PROVIDERS.get(provider),id,true),false);
                 else add(list,"生成 / 处理","POST",media(m,task,""),false);
             }

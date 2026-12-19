@@ -7,7 +7,7 @@ Murmwick accepts two OpenAI models for new requests. Saved messages keep the ori
 | Model | Use | Reasoning |
 | --- | --- | --- |
 | [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | Text, image input and optional web search | `low`, `medium`, `high`, `xhigh`, `max` |
-| [GPT-Live-1.1](https://developers.openai.com/api/docs/models/gpt-live-1.1) | Realtime voice | Complex requests can be delegated to Astra |
+| [GPT-Live-1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2) | Live voice and optional camera input | Complex requests can be delegated to Astra |
 
 The [Live session API](https://developers.openai.com/api/reference/resources/live/methods/create) manages delegation through `xhigh`. For Maximum, Murmwick handles a client delegation request by sending the conversation transcript to Astra with `reasoning.effort=max` and returning spoken-answer notes to Live. Delegation and web search can incur additional charges.
 

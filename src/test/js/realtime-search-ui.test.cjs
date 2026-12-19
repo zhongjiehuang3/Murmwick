@@ -31,7 +31,7 @@ test('Web search is a default-on switch in Personalization, away from the compos
 });
 test('GPT Live supports search and active sessions disclose when changes apply', () => {
   const { controls, context, run } = controlsFor(
-    { provider: 'openai', id: 'gpt-live-1.1', outputs: ['audio'] },
+    { provider: 'openai', id: 'gpt-live-1.2', outputs: ['audio'] },
     'realtime'
   );
   assert.equal(run('webSearchSupported()'), true);

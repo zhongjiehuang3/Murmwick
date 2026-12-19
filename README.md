@@ -12,7 +12,7 @@ Murmwick's first preview combines a bilingual web workspace with a native deskto
 
 ## What you can do
 
-- Use GPT-6.3 Astra for text, image understanding and optional web search, with five reasoning levels. Use GPT-Live-1.1 for microphone conversations. Live checks microphone access before connecting and can delegate complex questions to Astra. Starting voice in a conversation includes up to 16 recent completed text messages (6,000 UTF-8 bytes total).
+- Use GPT-6.3 Astra for text, image understanding and optional web search, with five reasoning levels. Use GPT-Live-1.2 for voice with optional live camera sharing in the web workspace. Live checks microphone access before connecting and can delegate complex questions to Astra. Starting voice in a conversation includes up to 16 recent completed text messages (6,000 UTF-8 bytes total).
 - Download a generated text file or ZIP directly from a completed chat. Signed-in users also get a library copy. Uploads and generated files can be moved to trash from a chat or the library.
 - Select several files in Trash for one confirmed permanent deletion. Deleting a chat leaves files in place unless you check the option to move its uploads and generated files to trash. Newly linked files already borrowed from the library are excluded.
 - Sign in to an existing account to save conversations, files and encrypted API keys. Registration is closed. Guests have temporary sessions.
@@ -33,9 +33,15 @@ The Cookie settings banner offers Necessary only, Accept all, and Customize. Ena
 
 The connection check only requests the official model list; it does not generate paid text or media. Acceptance of a key does not establish model entitlement or sufficient balance. Network or unsupported-check responses can be skipped; invalid-key responses require a corrected key.
 
+## Live camera
+
+Start voice from the waveform button. Allow the microphone, then select **Video** to share your camera with OpenAI. Ask about something in the preview and move closer for fine details. **Stop video** keeps voice and the same conversation running. Pausing the microphone leaves video on. Hiding the page stops video. Ending the call releases both devices.
+
+The [WebRTC connection](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live#share-video) carries audio and video directly to OpenAI. The server exchanges SDP and attaches a control socket for transcripts, delegation and session closure. The camera starts off. If the browser lacks H.264 or cannot gather connection candidates, Murmwick uses the audio-only WebSocket before dispatch. No automatic retry follows a billable attempt. Video has a higher per-minute rate. The model samples frames and can miss brief changes. Earlier frames can remain in the session after sharing stops. Murmwick saves conversation text without recording the camera stream.
+
 ## Privacy and inspectable calls
 
-The request path is **browser → this site's Java service → the selected provider's official API**. An explicit destination allowlist is used and upstream redirects are disabled.
+The request path for API calls and Live signaling is **browser → this site's Java service → the selected provider's official API**. An explicit destination allowlist is used and upstream redirects are disabled.
 
 Guest conversations, attachments and provider keys are encrypted in the shared SQL guest store and associated with the current server session and browser tab, so they can be restored on refresh. Tomcat replicates only an immutable random guest identity, while the shared SQL gate protects concurrent updates, staging, idempotent results and global capacity. Access expires after ten minutes of inactivity; encrypted rows and operation receipts remain until explicit maintenance and are not physically erased when a tab closes. A still-valid Tomcat session can explicitly renew its guest lease without discarding pending operations. The tab identifier and preferences are stored in the browser. Necessary cookies support sessions and sign-in. Legacy opt-in local chat history is migrated when present. Guest data is separate from account data unless the user chooses to import it.
 
@@ -43,7 +49,7 @@ Signed-in accounts can save conversations and files in the account workspace and
 
 Every model/search/batch/realtime intent now carries a durable request UUID. Confirmed CLAIMED and SENT receipts precede external dispatch; SENT/UNKNOWN are queried rather than automatically replayed. Results are encrypted, bounded and recoverable by the same owner when retained. A browser keeps the original UUID until its displayed result is separately saved with account/guest durability confirmation. Realtime audio remains a live stream and is not replayed after a crash. This is not an exactly-once billing guarantee from a provider. Keep provider receipts, database contents and encryption configuration together in the owner’s protected off-server recovery copy.
 
-The source viewer exposes 29 actual Java and JavaScript files with SHA-256 fingerprints. Maven bundles the current files unchanged under `WEB-INF/classes/call-source/`. `GET /api/source` lists them; `GET /api/source?file=server/ModelGateway.java` reads an allowlisted file. The endpoint does not read arbitrary server files, environment variables or credentials.
+The source viewer exposes 31 actual Java and JavaScript files with SHA-256 fingerprints. Maven bundles the current files unchanged under `WEB-INF/classes/call-source/`. `GET /api/source` lists them; `GET /api/source?file=server/ModelGateway.java` reads an allowlisted file. The endpoint does not read arbitrary server files, environment variables or credentials.
 
 ## Build and test
 
@@ -56,6 +62,8 @@ Run the web build from the repository root with JDK 17+, Python 3, Maven 3.9+ an
 The script builds the runtime catalogue from the [reviewed model data](research/official-models.json), runs the JavaScript and Java tests, builds `target/murmwick.war` and compares the packaged browser scripts and embedded sources with the checkout. JavaScript results appear in the terminal. Java reports are in `target/surefire-reports/`.
 
 Run `python3 -B scripts/check-war.py` to check an existing WAR. An optional argument selects another archive. For the portable desktop tests, run `dotnet test Murmwick.Tests/Murmwick.Tests.csproj -c Release` from `desktop/` using the SDK in [`global.json`](desktop/global.json). See the [desktop guide](desktop/README.md) for Windows packaging.
+
+For a local media test with Playwright and an H.264-capable Chromium, run `node scripts/verify-live-video.cjs`. Set `CHROMIUM` to an installed executable if needed. The test uses synthetic devices and local peers. On a browser that blocks UDP, `--simulate-channel` checks the controls, SDP and preview without verifying remote frame delivery.
 
 ## Deployment and transactions
 

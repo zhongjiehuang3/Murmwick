@@ -9,7 +9,7 @@ public sealed class VoiceProtocolTests
     [Fact]
     public void LiveAndRealtimeUseSeparateSessionFormats()
     {
-        Assert.Equal("gpt-live-1.1", ModelCatalog.RealtimeModels[0].Id);
+        Assert.Equal("gpt-live-1.2", ModelCatalog.RealtimeModels[0].Id);
         Assert.Equal("gpt-transcribe", ModelCatalog.TranscriptionModel);
         foreach (var model in ModelCatalog.RealtimeModels)
         {
