@@ -99,6 +99,16 @@ final class ModelGateway {
             List<String> images=new ArrayList<>();
             if(!message.path("image").asText("").isBlank())images.add(message.path("image").asText());
             if(message.path("images").isArray())for(JsonNode image:message.path("images"))images.add(image.asText());
+            if(message.has("document")){
+                // Only the newly selected document is sent. Never fetch a URL, look
+                // up someone else's file ID or resend old documents on later turns.
+                if(message!=messages.get(messages.size()-1)||!role.equals("user")||!images.isEmpty())
+                    throw invalidDocument();
+                ArrayNode parts=entry.putArray("content");
+                parts.addObject().put("type","input_text").put("text",text);
+                addDocument(parts,message.path("document"));
+                continue;
+            }
             if(images.isEmpty()){entry.put("content",text);continue;}
             if(images.size()>4||!role.equals("user"))throw new Problem(400,"当前模型或消息不支持图片输入（最多四张）。");
             ArrayNode parts=entry.putArray("content");
@@ -117,6 +127,32 @@ final class ModelGateway {
         if(responses)body.put("store",false);
         if(stream)body.put("stream",true);
         return new Prepared(p,model,URI.create(ApiRoutes.chat(p,model,stream)),headers,body,parameters,responses);
+    }
+    private static Problem invalidDocument(){
+        return new Problem(400,"请选择一个有效的 PDF 或 UTF-8 TXT 文件，最大 4 MB。");
+    }
+    private static void addDocument(ArrayNode parts,JsonNode document){
+        if(!document.isTextual())throw invalidDocument();
+        String url=document.textValue();
+        boolean pdf=url.startsWith("data:application/pdf;base64,");
+        if(!pdf&&!url.startsWith("data:text/plain;base64,"))throw invalidDocument();
+        String data=url.substring(url.indexOf(',')+1);
+        if(data.isEmpty()||data.length()>((4*1024*1024+2)/3)*4)throw invalidDocument();
+        byte[] bytes;
+        try{bytes=Base64.getDecoder().decode(data);}
+        catch(IllegalArgumentException invalid){throw invalidDocument();}
+        if(bytes.length==0||bytes.length>4*1024*1024)throw invalidDocument();
+        if(pdf){
+            if(bytes.length<5||bytes[0]!='%'||bytes[1]!='P'||bytes[2]!='D'||bytes[3]!='F'||bytes[4]!='-')
+                throw invalidDocument();
+        }else{
+            try{
+                if(StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString().indexOf('\0')>=0)
+                    throw invalidDocument();
+            }catch(java.nio.charset.CharacterCodingException invalid){throw invalidDocument();}
+        }
+        parts.addObject().put("type","input_file").put("filename",pdf?"document.pdf":"document.txt")
+            .put("file_data",url);
     }
     static final class Prepared {
         final Provider provider; final String model; final URI uri; final Map<String,String> headers;

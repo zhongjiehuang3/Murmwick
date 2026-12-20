@@ -108,12 +108,25 @@ $('prompt').addEventListener('input',scheduleHistorySave);
 $('inputFile').addEventListener('change',async()=>{
   renderChatAttachments();
   const files=[...$('inputFile').files];if(!files.length){StarStore.savePending(null);return;}
+  if($('task').value==='chat'){
+    try{validateChatFiles(files);}
+    catch(error){StarStore.savePending(null);showError(error.message);return;}
+    showError('');
+    // Account attachments belong to the account, not the guest tab's draft.
+    if(accountEmail)return;
+  }
   try{if(files.reduce((n,f)=>n+f.size,0)>4*1024*1024)throw new Error(t('本次上传的附件合计最多 4 MB。'));const saved=await Promise.all(files.map(async f=>({name:f.name,type:f.type,data:await readFileData(f)})));const currentFiles=[...$('inputFile').files];if(currentFiles.length!==files.length||currentFiles.some((file,i)=>file!==files[i]))return;if(!StarStore.savePending(saved)){StarStore.savePending(null);showError(t('无法保存临时会话，请检查浏览器存储空间。'));}}catch(e){showError(e.message);}
 });
 function restorePendingFile(){
+  if(accountEmail)return;
   const saved=StarStore.loadPending();if(!saved.length)return;
   try{const transfer=new DataTransfer();for(const item of saved){const [meta,body]=item.data.split(',');const raw=atob(body),bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));transfer.items.add(new File([bytes],item.name,{type:item.type||meta.slice(5).split(';')[0]}));}$('inputFile').files=transfer.files;renderChatAttachments();}catch{showError(t('无法恢复临时附件，请重新选择文件。'));}
 }
+document.addEventListener('murmwick:account-changed',()=>{
+  $('inputFile').value='';
+  renderChatAttachments();
+  if($('liveFileDialog').open)$('liveFileDialog').close();
+});
 window.addEventListener('beforeunload',event=>{if(!accountEmail){persistHistory();if(StarStore.unloadNeedsWait()){event.preventDefault();event.returnValue='';}}});
 window.addEventListener('pagehide',()=>{persistHistory();StarStore.flushOnPagehide();});
 window.addEventListener('murmwick:guest-storage-error',()=>showError(t('临时会话保存失败，请检查网络后重试。')));

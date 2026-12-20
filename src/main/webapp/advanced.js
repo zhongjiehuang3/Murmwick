@@ -78,6 +78,7 @@ function realtimeUi(){
   $('recordRealtime').textContent=rt?.recording?t('暂停麦克风'):t('开启麦克风');
   $('send').disabled=busy||!ready||publicInsecure||($('task').value==='realtime'&&(!rt?.ready||rt.transcription||rt.idleEnded||rt.model?.id?.startsWith('gpt-live-1')));
   document.querySelectorAll('.history button').forEach(b=>b.disabled=active||busy);
+  if(typeof refreshLiveTools==='function')refreshLiveTools();
   if(typeof refreshComposerVoice==='function')refreshComposerVoice();
 }
 function rtSend(event){if(rt?.idleEnded)throw new Error(t('登录状态已结束，请重新登录原账户。'));if(!rt?.socket||rt.socket.readyState!==WebSocket.OPEN)throw new Error(t("实时连接尚未就绪。"));if(rt.socket.bufferedAmount>(event.type==='input_audio_buffer.append'?512000:8*1024*1024)){endRealtime(t("网络发送拥堵，已停止连接。"));throw new Error(t("网络发送拥堵。"));}rt.socket.send(JSON.stringify(event));}
@@ -323,17 +324,15 @@ function rtEvent(event){
       }
       let text=paragraph?'\n\n'+event.delta:event.delta;
       if(rt.liveAnswer?.message===message){
-        // Keep the complete answer visible while speech catches up. A later
-        // transcript continues in this same bubble, including any diagrams.
+        // The speaker can paraphrase or be interrupted. Never replace a
+        // complete written answer with a partial transcription of that answer.
         const answer=rt.liveAnswer;
         answer.spoken+=text;
-        if(answer.text.startsWith(answer.spoken)||answer.spoken.length<Math.min(64,answer.text.length)){
+        if(!answer.spoken.startsWith(answer.text)){
           queueRender();
           return;
         }
-        text=answer.spoken;
-        if(message.voiceVisuals)message.voiceTranscript='';
-        message.content='';
+        text=answer.spoken.slice(answer.text.length);
         rt.liveAnswer=null;
       }
       if(message.voiceVisuals)StarVisuals.appendVoiceTranscript(message,text);
@@ -708,4 +707,84 @@ $('startVoice').onclick=()=>{
   if(!$('apiKey').value.trim()){openSetup();return;}
   const model=catalog.models.find(item=>item.provider==='openai'&&item.id==='gpt-live-1.2');
   if(model){showError('');connectRealtime(undefined,model);}
+};
+
+// Live accepts microphone and camera input, not file messages. Keep the
+// original chat and its draft, and only leave the call after a valid choice.
+let liveFileRequest=null;
+function refreshLiveTools(){
+  const connected=rt?.ready&&!rt.idleEnded&&!rt.transcription;
+  $('restoreLiveAudio').hidden=!connected;
+  if(!connected)$('liveAudioNotice').hidden=true;
+  $('attachLiveFile').disabled=busy||cloudHydrating||rtConnecting||Boolean(rt&&!connected);
+  if(liveFileRequest&&rt!==liveFileRequest.call)$('liveFileDialog').close();
+}
+$('attachLiveFile').onclick=()=>{
+  if($('attachLiveFile').disabled)return;
+  liveFileRequest={call:rt,chat:current,owner:accountEmail,revision:accountIdentityRevision};
+  $('liveFileInput').value='';
+  $('liveFileError').hidden=true;
+  $('liveFileHelp').textContent=rt?t('选好文件后会结束通话，回到这段对话。确认内容并点击发送后，Astra 才会收到附件。'):t('选好文件后会切换到文字对话。确认内容并点击发送后，Astra 才会收到附件。');
+  $('liveFileDialog').showModal();
+};
+$('cancelLiveFile').onclick=()=>$('liveFileDialog').close();
+$('liveFileDialog').onclose=()=>{
+  liveFileRequest=null;
+  $('liveFileInput').value='';
+};
+$('chooseLiveFile').onclick=()=>$('liveFileInput').click();
+$('liveFileInput').onchange=async()=>{
+  const req=liveFileRequest, picker=$('liveFileInput'), dialog=$('liveFileDialog');
+  if(!req||!dialog.open||!picker.files.length)return;
+  if(req.call!==rt||rt?.idleEnded||req.chat!==current||req.owner!==accountEmail||
+     req.revision!==accountIdentityRevision||busy||cloudHydrating||rtConnecting){
+    dialog.close();
+    return;
+  }
+  const target=catalog.models.find(m=>m.provider==='openai'&&m.categories.includes('chat'));
+  const input=$('inputFile'), combined=[...input.files,...picker.files];
+  try{
+    if(!target)throw Error(t('请先选择支持图片的聊天模型。'));
+    validateChatFiles(combined);
+    await checkChatDocument(combined);
+    if(!dialog.open||req!==liveFileRequest||req.call!==rt||rt?.idleEnded||req.chat!==current||
+       req.owner!==accountEmail||req.revision!==accountIdentityRevision||busy||cloudHydrating||rtConnecting)return;
+    const transfer=new DataTransfer();
+    combined.forEach(file=>transfer.items.add(file));
+    liveFileRequest=null;
+    dialog.close();
+    if(rt)endRealtime(t('实时连接已结束。'),true);
+    if($('task').value!=='chat')chooseModel(target);
+    input.files=transfer.files;
+    input.dispatchEvent(new Event('change'));
+    const prompt=$('prompt');
+    const suggest=!prompt.value.trim();
+    if(suggest){
+      prompt.value=t('请结合之前的对话分析附件，并给出具体建议。');
+      prompt.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    prompt.focus();
+    if(suggest)prompt.select();
+  }catch(error){
+    picker.value='';
+    if(!dialog.open){showError(error.message);return;}
+    $('liveFileError').textContent=errorText(error.message);
+    $('liveFileError').hidden=false;
+  }
+};
+$('restoreLiveAudio').onclick=async()=>{
+  const state=rt;
+  if(!state?.ready||state.idleEnded)return;
+  let playing=false;
+  try{
+    if(state.rtc)playing=await state.rtc.restoreSound();
+    else{
+      await state.audio.resume();
+      playing=state.audio.state==='running';
+    }
+  }catch{}
+  if(rt!==state||state.idleEnded)return;
+  const notice=$('liveAudioNotice');
+  notice.textContent=playing?t('播放已开启。如果仍听不到，请检查媒体音量和蓝牙输出。'):t('暂时无法播放。请检查设备的声音输出，再点恢复声音。');
+  notice.hidden=false;
 };

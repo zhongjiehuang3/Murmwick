@@ -730,6 +730,23 @@ body:has(#realtimePanel:not([hidden])) .cookie-notice {
 #realtimePanel .live-actions { align-items:center; gap:6px; margin:9px 0 6px; }
 .live-actions button { min-height:36px; border-radius:18px; font-size:12px; }
 .live-actions #videoRealtime { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+.live-actions #attachLiveFile { display:inline-flex; gap:5px; align-items:center; background:#49395f; color:white; border-color:#49395f; }
+.live-actions #restoreLiveAudio { background:transparent; border-color:#d4cadf; color:#49395f; }
+#liveFileDialog { width:min(400px,calc(100vw - 28px)); padding:22px; border:1px solid #e6dfea; border-radius:20px; color:var(--workspace-ink); }
+#liveFileDialog h2 { font-size:1.12rem; margin:0 0 .8rem; }
+#liveFileDialog p,#liveAudioNotice { font-size:.88rem; line-height:1.55; margin:.55rem 0; color:#5e5266; }
+#liveFileDialog #liveFileError { color:#a32f40; }
+#liveFileDialog .panel-actions { justify-content:flex-end; margin:20px 0 0; }
+#liveFileDialog .panel-actions button { font-size:.9rem; min-height:42px; padding:8px 16px; border-radius:20px; }
+#liveFileDialog #chooseLiveFile { background:#49395f; border-color:#49395f; color:#fff; }
+.composer-leading #attachChatFile { display:inline-flex; gap:3px; padding:0 .6rem; width:auto; align-items:center; border-radius:20px; font-size:.8rem; white-space:nowrap; }
+.composer-leading #attachChatFile svg { width:16px; }
+.attachment-hint { flex-basis:100%; font-size:12px; line-height:1.45; color:#5e5266; }
+@media(max-width:560px) {
+  .composer-leading #modelHint { display:none; }
+  .composer-leading #attachChatFile { gap:1px; padding:0 .4rem; }
+  #realtimePanel .live-actions button { min-height:40px; }
+}
 .live-actions #videoRealtime[aria-pressed=true] { color:#fff; background:#49395f; border-color:#49395f; }
 .live-actions #endRealtime:not(:disabled) { color:#a32f40; border-color:#f3d9dc; background:#fff4f5; }
 .live-actions button:focus-visible,#liveVideoView button:focus-visible { outline:3px solid #977aca; outline-offset:2px; }

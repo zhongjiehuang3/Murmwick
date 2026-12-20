@@ -430,7 +430,37 @@ $('trashSelectedFiles').onclick=async()=>{
  finally{if(current()){fileLibraryBatch=null;renderFileLibraryStatus();}}
 };
 $('libraryUpload').onchange=async()=>{const files=[...$('libraryUpload').files],email=accountEmail,epoch=accountIdentityRevision,targetFolder=fileLibraryView==='active'?fileLibraryFolder:'';const check=()=>workspaceOwner(email,epoch);$('libraryMessage').textContent=t('上传中…');try{check();for(const f of files){check();if(f.size>4*1024*1024)throw Error(t('每个文件最多 4 MiB。'));const data=await readFileData(f);check();const id=await cloudUpload(data,f.name);check();if(targetFolder){try{await workspaceRequest({action:'moveFile',id,folderId:targetFolder});}catch(e){check();throw Error(t('文件已上传到全部文件，但未能移入文件夹：{0}',e.message));}check();}} $('libraryMessage').textContent=t('已上传。');await refreshFiles(1);}catch(e){if(accountEmail===email&&accountIdentityRevision===epoch)$('libraryMessage').textContent=e.message;}finally{if(accountEmail===email&&accountIdentityRevision===epoch)$('libraryUpload').value='';}};
-$('useLibraryFiles').onclick=async()=>{if(fileLibraryView!=='active'||fileLibraryBatch)return;const email=accountEmail,epoch=accountIdentityRevision,ids=[...fileLibraryChecked];const check=()=>workspaceOwner(email,epoch);if(!ids.length||ids.length>4){$('libraryMessage').textContent=t('请选择 1–4 张图片。');return;}try{check();let files=[];for(const id of ids){const file=await readCloudFile(id);check();files.push({...file,id});}check();if(files.some(f=>!['image/png','image/jpeg','image/webp'].includes(f.mime))||files.reduce((n,f)=>n+atob(f.data).length,0)>4*1024*1024)throw Error(t('聊天支持 1–4 张 PNG、JPEG 或 WebP 图片，总计不超过 4 MiB。'));if(!selectedModel()?.inputs.includes('image')||$('task').value!=='chat')throw Error(t('请先选择支持图片的聊天模型。'));newChat();const transfer=new DataTransfer();librarySelection.clear();for(const f of files){const bytes=Uint8Array.from(atob(f.data),c=>c.charCodeAt(0));transfer.items.add(new File([bytes],f.name,{type:f.mime}));librarySelection.set(f.url,f.id);}$('inputFile').files=transfer.files;$('inputFile').dispatchEvent(new Event('change'));$('libraryDialog').close();}catch(e){$('libraryMessage').textContent=e.message;}};
+$('useLibraryFiles').onclick=async()=>{
+ if(fileLibraryView!=='active'||fileLibraryBatch||busy||realtimeActive)return;
+ const email=accountEmail,epoch=accountIdentityRevision,ids=[...fileLibraryChecked];
+ const check=()=>workspaceOwner(email,epoch);
+ if(!ids.length||ids.length>4){
+  $('libraryMessage').textContent=t('一个 PDF 或 TXT，或最多 4 张 PNG、JPEG、WebP 图片，合计最多 4 MB。');
+  return;
+ }
+ try{
+  check();
+  const transfer=new DataTransfer(),selected=new Map();
+  for(const id of ids){
+   const file=await readCloudFile(id);
+   check();
+   const bytes=Uint8Array.from(atob(file.data),c=>c.charCodeAt(0));
+   transfer.items.add(new File([bytes],file.name,{type:file.mime}));
+   selected.set(file.url,id);
+  }
+  const files=[...transfer.files];
+  validateChatFiles(files);
+  await checkChatDocument(files);
+  check();
+  if(busy||realtimeActive||!$('libraryDialog').open)return;
+  if(!selectedModel()?.inputs.includes('image')||$('task').value!=='chat')throw Error(t('请先选择支持图片的聊天模型。'));
+  newChat();
+  librarySelection=selected;
+  $('inputFile').files=transfer.files;
+  $('inputFile').dispatchEvent(new Event('change'));
+  $('libraryDialog').close();
+ }catch(e){$('libraryMessage').textContent=e.message;}
+};
 document.addEventListener('murmwick:account-changed',()=>{fileLibraryBatch=null;fileLibraryRequest++;fileLibraryEpoch=null;fileLibraryResult=null;fileLibraryFolders=[];fileLibraryFolder='';fileLibraryReadError='';fileLibraryChecked.clear();fileLibrarySizes.clear();librarySelection.clear();$('libraryFiles').replaceChildren();updateFileLibraryBatchControls();for(const id of ['libraryUsage','fileLibraryPageInfo','fileLibrarySelection','libraryMessage'])$(id).textContent='';});
 document.addEventListener('murmwick:languagechanged',()=>{renderFileLibraryStatus();renderServerIdentity();});
 loadServerIdentity();

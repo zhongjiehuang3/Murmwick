@@ -1,6 +1,23 @@
 'use strict';
 // Chinese source strings and English translations. No user content is translated.
 const UI_EN={
+  "发文件": "Attach file",
+  "选择文件": "Choose files",
+  "在当前对话中发文件": "Attach a file in this chat",
+  "选好文件后会结束通话，回到这段对话。确认内容并点击发送后，Astra 才会收到附件。": "Choosing a file ends the call and returns to this chat. Review your message and tap Send to share it with Astra.",
+  "选好文件后会切换到文字对话。确认内容并点击发送后，Astra 才会收到附件。": "Choosing a file switches to text chat. Review your message and tap Send to share it with Astra.",
+  "一个 PDF 或 TXT，或最多 4 张 PNG、JPEG、WebP 图片，合计最多 4 MB。": "One PDF or TXT file, or up to four PNG, JPEG or WebP images. 4 MB total.",
+  "请选择一个 PDF 或 TXT，或最多 4 张 PNG、JPEG、WebP 图片。Word 文档请先另存为 PDF。": "Choose one PDF or TXT, or up to four PNG, JPEG or WebP images. Save Word documents as PDF first.",
+  "请选择一个有效的 PDF 或 UTF-8 TXT 文件，最大 4 MB。": "Choose a valid PDF or UTF-8 TXT file up to 4 MB.",
+  "文件为空，请重新选择。": "The file is empty. Choose a different file.",
+  "请结合之前的对话分析附件，并给出具体建议。": "Review the attachment in the context of our conversation and suggest specific next steps.",
+  "点击发送后，文档仅随本条消息发给模型。": "Tap Send to share the document with the model for this message only.",
+  "通话记录已保留，模型会参考最近的消息。": "The transcript is preserved. The model will use the most recent messages.",
+  "恢复声音": "Restore sound",
+  "播放已开启。如果仍听不到，请检查媒体音量和蓝牙输出。": "Playback is on. If you still cannot hear, check media volume and Bluetooth output.",
+  "暂时无法播放。请检查设备的声音输出，再点恢复声音。": "Playback is unavailable. Check your audio output and tap Restore sound again.",
+  "声音播放已暂停，点恢复声音继续。": "Playback paused. Tap Restore sound to resume.",
+  "添加 PDF、TXT 或图片，合计最多 4 MB": "Attach a PDF, TXT or images, up to 4 MB total",
   "实时音视频连接": "Live audio and video connection",
   "实时会话控制": "Live session controls",
   "你的摄像头": "Your camera",

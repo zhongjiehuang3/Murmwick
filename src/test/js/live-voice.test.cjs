@@ -451,6 +451,11 @@ test('the verified answer is visible before speech and late transcripts do not d
   ctx.rtEvent({type:'session.input_transcript.delta',delta:'Why?',start_ms:3900,end_ms:4300});
   assert.equal(messages.at(-1).content,'Why?');
   reasoning('thinking');
+  const complete='The entire answer, including all of the follow-up steps.';
+  reasoning('completed',complete);
+  ctx.rtEvent({type:'session.output_transcript.delta',delta:'A spoken summary that differs from the written text and then gets interrupted.',start_ms:4400,end_ms:6500});
+  assert.equal(messages.at(-1).content,complete);
+  reasoning('thinking');
   reasoning('failed');
   assert.equal(ui.liveThinking.hidden,true);
   assert.equal(timers.size,0);

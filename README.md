@@ -33,6 +33,14 @@ The Cookie settings banner offers Necessary only, Accept all, and Customize. Ena
 
 The connection check only requests the official model list; it does not generate paid text or media. Acceptance of a key does not establish model entitlement or sufficient balance. Network or unsupported-check responses can be skipped; invalid-key responses require a corrected key.
 
+## From a call to a file
+
+In a web voice or video call, tap **Attach file**, then **Choose files**. Cancelling the picker keeps the call open. Selecting a supported file ends the call and opens the text composer in the same conversation. Review the attachment and edit the suggested question or your existing draft. Tap **Send** to share the material with Astra. You can also use **File** directly in text chat.
+
+Choose one PDF or UTF-8 TXT file, or up to four PNG, JPEG or WebP images, up to 4 MiB in total. Export Word documents to PDF first. Documents go to the model only on the message you attach them to. Attach the document again if a later question needs the original. The transcript stays in the chat. For long conversations, the model receives the newest turns that fit the request limits of 60 messages and 90,000 text characters, starting with a user message.
+
+If sound stops after opening the camera, tap **Restore sound**. This resumes playback in the current call. Check media volume and Bluetooth output if you still cannot hear. A spoken paraphrase no longer replaces the complete written answer.
+
 ## Live camera
 
 Start voice from the waveform button. Allow the microphone, then select **Video** to share your camera with OpenAI. Ask about something in the preview and move closer for fine details. **Stop video** keeps voice and the same conversation running. Pausing the microphone leaves video on. Hiding the page stops video. Ending the call releases both devices.

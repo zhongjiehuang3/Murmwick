@@ -31,6 +31,47 @@ class ModelGatewayTest {
         return new ModelGateway.Reply(status, text.getBytes(StandardCharsets.UTF_8));
     }
 
+    @ParameterizedTest
+    @CsvSource({"application/pdf,%PDF-1.7,document.pdf","text/plain,练习材料,document.txt"})
+    void documentInCurrentTurnUsesInlineFileInput(String mime,String data,String filename) throws Exception {
+        ObjectNode input=request("openai");
+        String value="data:"+mime+";base64,"+
+                java.util.Base64.getEncoder().encodeToString(data.getBytes(StandardCharsets.UTF_8));
+        ((ObjectNode) input.at("/messages/0")).put("document",value);
+        for(boolean stream : new boolean[]{true,false}){
+            JsonNode parts=ModelGateway.prepare(input,stream).body.at("/input/1/content");
+            assertEquals("你好",parts.at("/0/text").asText());
+            assertEquals("input_file",parts.at("/1/type").asText());
+            assertEquals(filename,parts.at("/1/filename").asText());
+            assertEquals(value,parts.at("/1/file_data").asText());
+            assertFalse(parts.at("/1").has("file_url"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"https://example.org/report.pdf","file:///tmp/file","data:text/html;base64,YQ==",
+            "data:text/plain;base64,","data:text/plain;base64,AA==","data:text/plain;base64,/w==",
+            "data:application/pdf;base64,YQ==","data:application/pdf;base64,%%"})
+    void malformedDocumentNeverReachesProvider(String data){
+        ObjectNode input=request("openai");
+        ((ObjectNode)input.at("/messages/0")).put("document",data);
+        assertThrows(ModelGateway.Problem.class,()->ModelGateway.prepare(input,true));
+    }
+
+    @Test
+    void rejectOversizedMixedAndHistoricalDocumentInputs(){
+        ObjectNode input=request("openai");
+        ObjectNode first=(ObjectNode)input.at("/messages/0");
+        first.put("document","data:text/plain;base64,"+"YWFh".repeat(1_398_102));
+        assertThrows(ModelGateway.Problem.class,()->ModelGateway.prepare(input,true));
+        first.put("document","data:text/plain;base64,YQ==");
+        first.putArray("images").add("data:image/png;base64,AAAA");
+        assertThrows(ModelGateway.Problem.class,()->ModelGateway.prepare(input,true));
+        first.remove("images");
+        input.withArray("messages").addObject().put("role","user").put("content","Next");
+        assertThrows(ModelGateway.Problem.class,()->ModelGateway.prepare(input,true));
+    }
+
     @Test
     void retiredServicesAndModelsDoNotReachProvider() {
         var g =

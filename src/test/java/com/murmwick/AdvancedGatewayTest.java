@@ -140,6 +140,9 @@ class AdvancedGatewayTest {
         assertEquals("wss://api.openai.com/v1/live/sessions", ApiRoutes.realtime("gpt-live-1.2"));
         assertEquals("gpt-live-1.2", session.path("model").asText());
         assertTrue(session.path("instructions").asText().contains("multi-step reasoning"));
+        assertTrue(session.path("instructions").asText().contains("Attach file"));
+        assertTrue(session.path("instructions").asText().contains("Restore sound"));
+        assertTrue(session.path("instructions").asText().contains("wait for a clear invitation"));
         JsonNode backend = session.path("delegation").path("responses");
         assertEquals("gpt-6.3-astra", backend.path("model").asText());
         assertEquals("medium", backend.path("reasoning").path("effort").asText());

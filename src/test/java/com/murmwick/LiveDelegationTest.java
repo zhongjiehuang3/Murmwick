@@ -435,9 +435,11 @@ class LiveDelegationTest {
     @Test
     void onlyASilentCallGetsOneUnscopedSpokenUpdateAndNeverASecondBackendCall() throws Exception {
         Fixture quiet = new Fixture("medium"), speaking = new Fixture("medium"), interrupted = new Fixture("medium");
-        for(Fixture f : List.of(quiet,speaking,interrupted)) {
+        Fixture stillTalking = new Fixture("medium");
+        for(Fixture f : List.of(quiet,speaking,interrupted,stillTalking)) {
             startHosted(f,"song");
             hosted(f,"song",event("output_text.done").put("text","Try the chorus."));
+            if(f==stillTalking)f.bridge.receiveUpstream("{\"type\":\"session.input_transcript.delta\",\"delta\":\"I am still explaining.\"}");
             hosted(f,"song",event("completed"));
             assertTrue(f.down.toString().contains("Try the chorus."));
         }
@@ -451,6 +453,7 @@ class LiveDelegationTest {
         quiet.bridge.close(false);
         speaking.bridge.close(false);
         interrupted.bridge.close(false);
+        stillTalking.bridge.close(false);
         assertEquals(2,quiet.up.size());
         JsonNode spoken = ModelGateway.JSON.readTree(quiet.up.get(1));
         assertEquals("session.commentary.append",spoken.path("type").asText());
@@ -458,6 +461,7 @@ class LiveDelegationTest {
         assertEquals("Try the chorus.",spoken.path("content").asText());
         assertEquals(1,speaking.up.size());
         assertEquals(1,interrupted.up.size());
+        assertEquals(1,stillTalking.up.size());
     }
 
     @Test

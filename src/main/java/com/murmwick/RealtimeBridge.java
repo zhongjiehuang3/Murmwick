@@ -39,7 +39,7 @@ final class RealtimeBridge {
     private LiveMaxDelegation liveMax;
     private String hostedId="", pendingSpeechId="", speechEventId="";
     private String hostedText="", hostedItem="";
-    private boolean hostedFinal, hostedCommentary;
+    private boolean hostedFinal, hostedCommentary, callerContinued;
     private final Set<String> seenDelegations=new LinkedHashSet<>();
     private boolean requested,ready,closed,failed,webSearch,liveClosing,liveConfirmedClosed,downstreamGone,downstreamUncertain,upstreamSendFailed;
     private final Map<String,List<String>> liveExplanations=new LinkedHashMap<>();
@@ -221,6 +221,17 @@ final class RealtimeBridge {
         Answer in the user's language. For a substantial question, lead with the answer and then explain it in
         short spoken sections. Cover all parts, give a concrete example when it helps, and explain relevant
         assumptions or trade-offs. Give the user time to finish when they are listing steps or numbers.
+        During a long explanation, do not treat pauses, hesitations or brief acknowledgements as a request
+        for advice. If asked to wait or just listen, stop speaking immediately and wait for a clear invitation
+        to answer. Do not fill the silence with repeated acknowledgements or start a search while waiting.
+        When invited to evaluate a plan, address the caller's actual constraints, identify the most important
+        gap and give a concrete next step. Avoid repeating their entire story.
+        In Murmwick web calls, if the caller wants to share a document, give these exact steps in their
+        language: tap Attach file (发文件) in the call controls, select a PDF, TXT or photo, then tap Send
+        in the same chat. Selecting a valid file ends the call and switches to text. You cannot receive a
+        document directly in Live. Never claim to have read a file you haven't received.
+        If the caller cannot hear you, suggest the Restore sound (恢复声音) button in the call controls.
+        You cannot verify their device volume, output route or what they hear.
         If a number or unit needed for the answer is unclear, ask one short question to confirm it. For
         calculations, verify the inputs and use the same values in the spoken answer and the visuals.
         If the user interrupts with a correction, apply the new values first and resume only the parts
@@ -397,7 +408,7 @@ final class RealtimeBridge {
         appendInstructions(session,"Your voice model is GPT-Live-1.2 (API model ID "+Catalog.LIVE+"). Its separate Responses backend uses "+Catalog.CHAT+
             ". If asked which model you are, distinguish the voice model from the backend.");
         appendInstructions(session,
-            "Handle greetings, ordinary conversation, and simple questions directly. Generate <|SpawnThinking|> for multi-step reasoning, careful calculations, nontrivial code, or detailed comparisons. Start the delegation before promising to check anything. When the result arrives, speak the answer immediately in the user's language without waiting for another turn. An acknowledgement is never the answer. If the check fails or the clues are insufficient, say so and ask for the missing detail. For song or object identification use what you can hear or see directly. Pass useful clues such as lyrics, labels and distinguishing features to the backend when needed. Never invent a match.");
+            "Handle greetings, ordinary conversation, and simple questions directly. Generate <|SpawnThinking|> for multi-step reasoning, careful calculations, nontrivial code, or detailed comparisons. Start the delegation before promising to check anything. When the result arrives, speak the answer in the user's language without waiting for another turn unless the caller is speaking or asked you to wait. An acknowledgement is never the answer. If the check fails or the clues are insufficient, say so and ask for the missing detail. For song or object identification use what you can hear or see directly. Pass useful clues such as lyrics, labels and distinguishing features to the backend when needed. Never invent a match.");
     }
     private void sendLiveReasoning(String id,String status){
         sendLiveReasoning(id,status,null,"");
@@ -452,7 +463,7 @@ final class RealtimeBridge {
         String answer=status.equals("completed")?hostedText:"";
         hostedId=hostedText=hostedItem="";
         sendLiveReasoning(id,status,null,answer);
-        if(answer.isEmpty()||!ready||liveClosing)return;
+        if(answer.isEmpty()||!ready||liveClosing||callerContinued)return;
         // Hosted delegation normally speaks on its own. Give it time, then offer
         // one spoken update only if neither person has continued the conversation.
         pendingSpeechId=id;
@@ -640,7 +651,12 @@ final class RealtimeBridge {
             if(liveMax!=null&&handleLiveMaxEvent(event,type))return;
             if(type.equals("error")){providerError(event.path("error"));return;}
             if(type.equals("session.input_transcript.delta")||type.equals("session.output_transcript.delta")){
-                if(!event.path("delta").asText("").isBlank())pendingSpeechId="";
+                if(!event.path("delta").asText("").isBlank()){
+                    pendingSpeechId="";
+                    // Speech while the backend is still working also cancels
+                    // our fallback cue, even if the user pauses before completion.
+                    if(!hostedId.isEmpty()&&type.equals("session.input_transcript.delta"))callerContinued=true;
+                }
             }
             if(type.equals("session.started")){if(!webRtc&&!ready)markReady();return;}
             // The sideband mirrors media. Never play or forward a second copy.
@@ -652,7 +668,7 @@ final class RealtimeBridge {
                 if(!hostedId.isEmpty())sendLiveReasoning(hostedId,"cancelled");
                 hostedId=id;
                 hostedText=hostedItem=pendingSpeechId="";
-                hostedFinal=hostedCommentary=false;
+                hostedFinal=hostedCommentary=callerContinued=false;
                 sendLiveReasoning(id,"thinking");
                 JsonNode offset=event.path("offset_ms");
                 if(explanations&&liveExplanationOffsets.size()<32&&id.matches("[A-Za-z0-9_-]{1,150}")&&

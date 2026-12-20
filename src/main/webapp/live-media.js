@@ -112,6 +112,37 @@ const LiveMedia = (() => {
     let ready = false, enabled = false, closed = false, finishing = false, request = 0, pending = false;
     let camera = null, sharing = false, facing = 'environment', disconnectTimer;
     const active = () => !closed && !finishing;
+    // Mobile browsers may pause remote playback when the camera changes.
+    // Keep a single audio sink and allow an explicit user gesture to resume it.
+    async function restoreSound(manual = true) {
+      const stream = speaker.srcObject;
+      if (!active() || !stream) return false;
+      if (manual) {
+        speaker.muted = false;
+        if (speaker.volume === 0) speaker.volume = 1;
+        // A route change can leave a visibly playing element silent.
+        // Rebind the existing remote stream without requesting a new call.
+        speaker.srcObject = null;
+        speaker.srcObject = stream;
+      }
+      try {
+        await speaker.play();
+        if (!active() || speaker.srcObject !== stream) return false;
+        speaker.hidden = true;
+        $('liveAudioNotice').hidden = true;
+        return !speaker.paused && !speaker.muted;
+      } catch {
+        if (active() && speaker.srcObject === stream) {
+          speaker.hidden = false;
+          $('liveAudioNotice').textContent = t('声音播放已暂停，点恢复声音继续。');
+          $('liveAudioNotice').hidden = false;
+        }
+        return false;
+      }
+    }
+    function resumeIfPaused() {
+      if (active() && !document.hidden && speaker.paused && speaker.srcObject) void restoreSound(false);
+    }
     const available = () => enabled && ready && active() && video.currentDirection === 'sendonly'
       && !['failed', 'disconnected', 'closed'].includes(peer.connectionState);
 
@@ -150,6 +181,7 @@ const LiveMedia = (() => {
       video.sender.replaceTrack(null).catch(() => {});
       update(message);
       if (wasSharing && active()) report(false);
+      resumeIfPaused();
     }
 
     async function startVideo(side) {
@@ -184,6 +216,7 @@ const LiveMedia = (() => {
         report(true);
         await preview.play();
         if (request !== generation) return;
+        resumeIfPaused();
         navigator.mediaDevices.enumerateDevices?.().then(devices => {
           if (camera === track) flip.hidden = devices.filter(d => d.kind === 'videoinput').length < 2;
         }).catch(() => {});
@@ -201,6 +234,7 @@ const LiveMedia = (() => {
     };
     function visibility() {
       if (document.hidden && (pending || camera)) stopVideo('页面已隐藏，视频已关闭。');
+      else resumeIfPaused();
     }
     document.addEventListener('visibilitychange', visibility);
     document.addEventListener('murmwick:languagechanged', updateLabels);
@@ -209,9 +243,8 @@ const LiveMedia = (() => {
     peer.ontrack = ({ track }) => {
       if (!active() || track.kind !== 'audio') return;
       speaker.srcObject = new MediaStream([track]);
-      speaker.play().catch(() => {
-        if (active()) speaker.hidden = false;
-      });
+      track.addEventListener('unmute', resumeIfPaused);
+      void restoreSound(false);
     };
     function lost() {
       if (active()) failed(t('实时连接已结束。'));
@@ -259,6 +292,7 @@ const LiveMedia = (() => {
       speaker.pause();
       speaker.srcObject = null;
       speaker.hidden = true;
+      $('liveAudioNotice').hidden = true;
     }
     function close(keepMicrophone = false) {
       if (closed) return;
@@ -281,6 +315,7 @@ const LiveMedia = (() => {
       async setMicrophone(track) {
         if (microphone.track !== track) await microphone.replaceTrack(track);
       },
+      restoreSound,
       finish,
       close
     };

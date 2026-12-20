@@ -19,7 +19,7 @@ async function run(browser, width, height) {
   const origin = 'http://127.0.0.1:' + server.address().port;
   const page = await browser.newPage({ viewport: { width, height } });
   page.setDefaultTimeout(10000);
-  const errors = [];
+  const errors = [], requests = [];
   page.on('pageerror', err => errors.push(err.message));
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -29,7 +29,9 @@ async function run(browser, width, height) {
       return route.fulfill({ path: file, headers: { 'Permissions-Policy': 'camera=(self), microphone=(self)' } });
     }
     const input = JSON.parse(route.request().postData() || '{}');
+    if (url.pathname === '/api/run') requests.push(input);
     const json = {
+      '/api/run': { operationState: 'COMPLETED', operationId: input.operationId, durability: 'single', text: 'Reviewed fixture.' },
       '/api/catalog': catalog, '/api/server': { serverId: 1 }, '/api/cluster-health': { status: 'ready' },
       '/api/account': { signedIn: false },
       '/api/guest-session': input.action === 'get' ? { keys: { openai: 'local-fixture' } } :
@@ -165,10 +167,42 @@ async function run(browser, width, height) {
     assert.equal(await page.locator('#liveThinking').innerText(), '正在思考…');
     if (process.env.MURMWICK_SCREENSHOTS)
       await page.screenshot({path: path.join(process.env.MURMWICK_SCREENSHOTS, 'live-' + width + '.png')});
-    await page.locator('#endRealtime').click();
+    const original = await page.evaluate(() => {
+      while (current.messages.length < 86) {
+        const n = current.messages.length;
+        current.messages.push({ role: n%2 ? 'assistant' : 'user', content: 'Fixture turn ' + n, model: 'gpt-live-1.2' });
+      }
+      render();
+      return current.id;
+    });
+    assert.equal(await page.locator('#attachLiveFile').innerText(), '发文件');
+    await page.locator('#attachLiveFile').click();
+    await page.locator('#liveFileInput').setInputFiles({name:'unsupported.exe', mimeType:'application/octet-stream', buffer:Buffer.from('bad')});
+    await page.locator('#liveFileError').waitFor();
+    await page.locator('#cancelLiveFile').click();
+    assert.equal(await page.evaluate(() => rt.recording), true);
+    await page.locator('#attachLiveFile').click();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'),page.locator('#chooseLiveFile').click()]);
+    await chooser.setFiles({ name:'example.pdf', mimeType:'application/pdf', buffer:Buffer.from('%PDF-1.7\n%%EOF') });
+    await page.locator('#chatAttachments .attachment-name').waitFor();
+    assert.equal(await page.locator('#chatAttachments .attachment-name').innerText(), 'example.pdf');
+    assert.equal(await page.evaluate(() => current.id), original);
+    assert.equal(await page.locator('#prompt').inputValue(), '请结合之前的对话分析附件，并给出具体建议。');
+    assert.equal(requests.length, 0);
     assert.deepEqual(await page.evaluate(() => [testCall.offers, testCall.pcm,
       [...testCall.audio, ...testCall.video].every(track => track.readyState === 'ended')]), [1, 0, true]);
     assert.equal(await page.locator('#liveThinking').evaluate(el => el.hidden), true);
+    await page.locator('#send').click();
+    await page.getByText('Reviewed fixture.', {exact:true}).waitFor();
+    assert.equal(requests.length, 1);
+    const turns=requests[0].messages;
+    assert.ok(turns.length<=60 && turns.length>=55);
+    assert.equal(turns[0].role, 'user');
+    assert.equal(turns.at(-2).content, 'Fixture turn 85');
+    assert.match(turns.at(-1).document, /^data:application\/pdf;base64,JVBER/);
+    assert.equal(turns.at(-1).images, undefined);
+    assert.deepEqual(await page.evaluate(() => [current.id,current.messages.length]), [original,88]);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.deepEqual(errors, []);
     console.log(simulate ? 'Simulated channel, native media controls' : 'Local peer received video', width, height);
   } catch (error) {

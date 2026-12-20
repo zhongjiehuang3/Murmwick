@@ -32,6 +32,7 @@ function harness(sdp = 'v=0\r\na=candidate:fixture\r\nm=video 9\r\na=rtpmap:102 
     removeEventListener(k) { delete handlers[k]; } };
   const context = {
     $, document, t: x => x, crypto: require('node:crypto').webcrypto, setTimeout, clearTimeout,
+    MediaStream: class { constructor(tracks){ this.tracks=tracks; } },
     RTCPeerConnection: function () { return peer; },
     navigator: { mediaDevices: { getUserMedia(options) {
       assert.equal(options.audio, false);
@@ -51,6 +52,36 @@ function harness(sdp = 'v=0\r\na=candidate:fixture\r\nm=video 9\r\na=rtpmap:102 
   return { rtc, start, peer, sender, mic, document, handlers, requests, sent, $,
     click: () => $('videoRealtime').onclick() };
 }
+
+test('a blocked speaker recovers on tap, camera changes and return to the foreground without a second track',async()=>{
+  const h=harness(), speaker=h.$('liveSpeaker'), track={kind:'audio',addEventListener(k,fn){this[k]=fn;}};
+  h.start();
+  speaker.play=async()=>{throw Error('autoplay blocked');};
+  h.peer.ontrack({track});
+  await new Promise(resolve=>setImmediate(resolve));
+  const stream=speaker.srcObject;
+  assert.equal(speaker.hidden,false);
+  speaker.paused=speaker.muted=true;
+  speaker.play=async()=>{speaker.paused=false;};
+  assert.equal(await h.rtc.restoreSound(),true);
+  assert.equal(speaker.muted,false);
+  speaker.paused=true;
+  const start=h.click();
+  h.requests.shift()();
+  await start;
+  assert.equal(speaker.paused,false);
+  speaker.paused=true;
+  await h.click();
+  assert.equal(speaker.paused,false);
+  speaker.paused=true;
+  h.handlers.visibilitychange();
+  assert.equal(speaker.paused,false);
+  assert.equal(speaker.srcObject,stream);
+  h.rtc.close();
+  track.unmute();
+  assert.equal(speaker.srcObject,null);
+  assert.equal(await h.rtc.restoreSound(),false);
+});
 
 test('permission prompt cannot share after cancellation, hiding the page or ending a call', async () => {
   for (const action of ['cancel', 'hide', 'end']) {
