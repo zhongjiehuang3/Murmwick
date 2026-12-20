@@ -12,11 +12,11 @@ Murmwick's first preview combines a bilingual web workspace with a native deskto
 
 ## What you can do
 
-- Use GPT-6.3 Astra for text, image understanding and optional web search, with five reasoning levels. Use GPT-Live-1.2 for voice with optional live camera sharing in the web workspace. Live checks microphone access before connecting and can delegate complex questions to Astra. Starting voice in a conversation includes up to 16 recent completed text messages (6,000 UTF-8 bytes total).
+- Use GPT-6.3 Astra for text, image understanding and optional web search, with five reasoning levels. Use GPT-Live-1.2 for voice with optional live camera sharing in the web workspace. Live checks microphone access before connecting and can delegate complex questions to Astra. A call starts with up to 16 entries and 6,000 UTF-8 bytes of text, including any saved preferences and earlier camera descriptions.
 - Download a generated text file or ZIP directly from a completed chat. Signed-in users also get a library copy. Uploads and generated files can be moved to trash from a chat or the library.
 - Select several files in Trash for one confirmed permanent deletion. Deleting a chat leaves files in place unless you check the option to move its uploads and generated files to trash. Newly linked files already borrowed from the library are excluded.
 - Sign in to an existing account to save conversations, files and encrypted API keys. Registration is closed. Guests have temporary sessions.
-- Enable account memory in Personalization to add or correct preferences. Future text chats can use saved preferences and notes that match the current question. A reply can show how many notes were supplied to the model. Automatic extraction and summaries can incur OpenAI charges.
+- Enable account memory in Personalization to add or correct preferences. Future chats and calls can use saved preferences and notes that match the current question. A reply can show how many notes were supplied to the model. Automatic extraction and summaries can incur OpenAI charges.
 - Preview and confirm a profile photo or a reset to the default avatar. The account menu displays time remaining until the ten-minute inactivity timeout. Opening the menu to check the timer does not renew the session.
 
 The web catalogue accepts the two listed OpenAI model IDs. The server rejects unsupported models, third-party gateways and custom endpoint URLs. Old chat records and existing files remain accessible.
@@ -40,6 +40,12 @@ In a web voice or video call, tap **Attach file**, then **Choose files**. Cancel
 Choose one PDF or UTF-8 TXT file, or up to four PNG, JPEG or WebP images, up to 4 MiB in total. Export Word documents to PDF first. Documents go to the model only on the message you attach them to. Attach the document again if a later question needs the original. The transcript stays in the chat. For long conversations, the model receives the newest turns that fit the request limits of 60 messages and 90,000 text characters, starting with a user message.
 
 If sound stops after opening the camera, tap **Restore sound**. This resumes playback in the current call. Check media volume and Bluetooth output if you still cannot hear. A spoken paraphrase no longer replaces the complete written answer.
+
+## Follow-up questions in calls
+
+After stopping video, ask about what you showed earlier. Murmwick can bring back up to three relevant quotes from the same chat, including quantities and corrections. It marks transcript messages associated with the camera so they can be found after a long discussion or when you return to the same chat. This also works when you switch languages. The app saves no extra frames. A detail that was never described may be unavailable.
+
+Under **Personalization**, **Memory** lets a new call use saved account notes and find matching notes as the topic changes. A spoken description does not create a permanent memory. **Library search** lets the model receive brief excerpts from up to two relevant active UTF-8 text files per question. It checks up to three candidates from the first 40 files, each up to 128 KiB. Retrieval can time out. Attach a PDF through the chat composer to discuss it. Turn off Library search to stop new lookups. Restart the call to start with a fresh context after changing settings.
 
 ## Live camera
 

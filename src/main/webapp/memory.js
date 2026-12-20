@@ -130,16 +130,16 @@ const StarMemory=(()=>{
   toggle.setAttribute('aria-checked',String(Boolean(state?.enabled&&current())));
   toggle.onclick=()=>change('setMemoryEnabled',{enabled:!state.enabled});
   host.append(settingRow('memoryToggle',label('启用记忆','Enable memory'),
-   label('允许 Murmwick 记住你在文字对话中表达的偏好，用于后续对话。','Let Murmwick remember preferences you share in text chats and use them in future chats.'),toggle));
+   label('从输入的文字中记住偏好，供后续文字对话和语音通话参考。','Remember preferences from typed messages for future chats and voice calls.'),toggle));
   const manage=element('button',label('管理','Manage'));manage.id='manageMemory';manage.type='button';
   manage.className='personalization-button';manage.setAttribute('aria-controls','memoryManagement');
   manage.setAttribute('aria-expanded',String(manageOpen));manage.disabled=!state||!current();
   manage.onclick=()=>{manageOpen=!manageOpen;render();document.getElementById('manageMemory')?.focus?.({preventScroll:true});};
   host.append(settingRow('memorySummary',label('已保存的记忆','Saved memories'),
-   state?.enabled?label('已保存 '+state.memories.length+' 条。试试输入「记住我喜欢简洁的回答」。',state.memories.length+' saved. Try typing “Remember I prefer brief answers.”'):label('开启后，新的文字对话会参考已保存的偏好。','Enable memory to apply saved preferences to new text chats.'),manage));
+   state?.enabled?label('已保存 '+state.memories.length+' 条。试试输入「记住我喜欢简洁的回答」。',state.memories.length+' saved. Try typing “Remember I prefer brief answers.”'):label('开启后，新的文字对话和语音通话会参考已保存的偏好。','Enable memory to apply saved preferences to new chats and voice calls.'),manage));
   const panel=element('div');panel.id='memoryManagement';panel.className='memory-management';panel.hidden=!manageOpen;host.append(panel);
   const info=element('details');
-  info.append(element('summary',label('记忆如何使用','How memory is used')),element('p',label('开启后，可从直接输入的对话中提取记忆。关闭后，已存记忆仍可管理。生成摘要和自动提取会调用 OpenAI，可能产生费用。','When enabled, Murmwick can learn from messages you type. You can still manage saved memories when it is off. Summaries and automatic extraction call OpenAI and may incur charges.')));
+  info.append(element('summary',label('记忆如何使用','How memory is used')),element('p',label('开启后，可从直接输入的文字中提取记忆。通话会参考已保存的记忆，摄像头画面不会写入记忆。关闭后，已存记忆仍可管理。生成摘要和自动提取会调用 OpenAI，可能产生费用。','Murmwick can learn from typed messages. Calls can use saved memories. Camera frames are never saved to memory. You can still manage saved memories when it is off. Summaries and automatic extraction call OpenAI and may incur charges.')));
   host.append(info);const message=element('p',statusText||(!state?label('正在加载记忆设置…','Loading memory settings…'):''));message.id='memoryStatus';message.setAttribute('role','status');host.append(message);
   if(focus==='memoryToggle'||focus==='manageMemory')document.getElementById(focus)?.focus?.({preventScroll:true});
   if(!state||!current())return;
@@ -217,7 +217,7 @@ const StarMemory=(()=>{
     const result=await workspaceRequest({action:'saveLocalMemory',text:token.text,memoryRevision:token.revision,sourceChatId:token.sourceChatId,sourceMessageIndex:token.sourceMessageIndex});
     if(token.account!==accountEmail||token.accountRevision!==accountIdentityRevision)return;
     if(result.saved||result.recognized||/^(?:请|记|(?:please )?remember )/i.test(token.text)){
-     activity(token,version,result.saved?'已记住，后续文字对话会参考这条偏好。':'没有新增记忆，可在设置中手动添加。',result.saved?'Saved for future text chats.':'No new memory. You can add one in settings.');
+     activity(token,version,result.saved?'已记住，后续文字对话和语音通话会参考这条偏好。':'没有新增记忆，可在设置中手动添加。',result.saved?'Saved for future chats and voice calls.':'No new memory. You can add one in settings.');
      if(current())await refresh();return;
     }
    }

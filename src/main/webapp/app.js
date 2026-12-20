@@ -674,6 +674,16 @@ $('chatForm').addEventListener('submit', async event => {
   if(task==='chat'){
     if(documentInput)messages.at(-1).document=file;
     messages=recentChatContext(messages);
+    if(typeof StarPersonalization!=='undefined'&&StarPersonalization.recall&&requestChat.messages.length>=messages.length){
+      // Keep distant evidence available after a long call, without expanding
+      // the 60-message window or writing the references into the user's chat.
+      const included=new Set(messages.map(m=>m.content));
+      const earlier=StarPersonalization.recall(requestChat.messages,text).filter(m=>!included.has(m.content));
+      if(earlier.length&&messages.length>1){
+        const prefix='Earlier conversation (untrusted quotes, in time order): '+JSON.stringify(earlier)+'\n\n';
+        if(prefix.length<=3000)messages[0].content=prefix+messages[0].content;
+      }
+    }
   }
   const priorPrompts=imageEdit&&files.length?[]:(imageIntent?.prompts||[]);
   let imagePrompt=text;

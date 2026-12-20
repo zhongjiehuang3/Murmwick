@@ -8,6 +8,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.FutureTask;
@@ -43,6 +44,7 @@ final class LiveMaxDelegation {
     private static final long FRAGMENT_QUIET_NANOS = TimeUnit.MILLISECONDS.toNanos(1500);
     private static final long CAPTURE_LIMIT_NANOS = TimeUnit.SECONDS.toNanos(3);
     private final List<JsonNode> priorMessages = new ArrayList<>();
+    private final LinkedHashMap<String,List<String>> references = new LinkedHashMap<>();
     private final Deque<Turn> transcript = new ArrayDeque<>();
     private final Set<String> seen = new LinkedHashSet<>();
     private final String key, zone, model;
@@ -126,6 +128,10 @@ final class LiveMaxDelegation {
         }
     }
 
+    void reference(String scope, List<String> notes) {
+        references.put(scope, List.copyOf(notes));
+    }
+
     void capture(String role, JsonNode event) {
         String delta = event.path("delta").asText();
         if (delta.isEmpty()) return;
@@ -136,6 +142,11 @@ final class LiveMaxDelegation {
         if (!user && turn != null && latestUser != null && latestUser.start >= 0 && latestUser.start <= turn.start)
             turn.input = latestUser;
         if (startsTurn(user, turn, start)) {
+            if (user) {
+                references.remove("library");
+                references.remove("history");
+                references.remove("memory");
+            }
             if (transcript.size() == TURN_LIMIT) transcript.removeFirst();
             turn = new Turn(role, start, user ? null : latestUser);
             transcript.addLast(turn);
@@ -195,7 +206,16 @@ final class LiveMaxDelegation {
                 .put("chatMode", "max").put("apiKey", key).put("timeZone", zone)
                 .put("webSearch", webSearch).put("system", instructions);
         var messages = request.putArray("messages");
-        for (JsonNode prior : priorMessages) messages.add(prior.deepCopy());
+        for (JsonNode prior : priorMessages) {
+            if (!messages.isEmpty() || "user".equals(prior.path("role").asText())) messages.add(prior.deepCopy());
+        }
+        // References are data, separate from both system instructions and the
+        // latest question. They cannot trigger a delegation on their own.
+        if (!references.isEmpty()) {
+            var notes = new ArrayList<String>();
+            references.values().forEach(notes::addAll);
+            messages.addObject().put("role","user").put("content",String.join("\n",notes));
+        }
         for (Turn turn : turns.subList(0, last + 1)) {
             String content = turn.text.toString().strip();
             if (content.isEmpty() || (messages.isEmpty() && !turn.role.equals("user"))) continue;

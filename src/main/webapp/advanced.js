@@ -337,6 +337,7 @@ function rtEvent(event){
       }
       if(message.voiceVisuals)StarVisuals.appendVoiceTranscript(message,text);
       else message.content+=text;
+      rt.context?.transcript(message);
       queueRender();return;
     }
     return;
@@ -412,6 +413,7 @@ function displayLiveAnswer(state,text){
   const turn=streams.turns.at(-1);
   if(turn)turn.answer=message;
   state.liveAnswer={message,text,spoken:''};
+  state.context?.transcript(message);
   for(const entry of state.pendingLiveVisuals||[]){
     if(!entry.user||entry.user===streams.user)StarVisuals.addToVoiceReply(message,entry.visual);
   }
@@ -427,7 +429,7 @@ function liveHistory(messages){
     const m=messages[i];
     if(!['user','assistant'].includes(m?.role)||typeof m.content!=='string'||m.startedAt!=null||
        m.incomplete||m.stopped||m.outputLimited||m.providerSavePending||m.transcriptPending||m.mapTranscriptPending||
-       m.artifact||m.attachments?.length||m.fileIds?.length||m.media?.length||m.mediaRefs?.length)continue;
+       m.realtimeReplyPending||m.image||m.images?.length||m.artifact||m.attachments?.length||m.fileIds?.length||m.media?.length||m.mediaRefs?.length)continue;
     const content=m.content.trim();
     if(!content||content.includes('data:')&&content.includes(';base64,'))continue;
     const bytes=encoder.encode(content.slice(-remaining-2));
@@ -440,7 +442,35 @@ function liveHistory(messages){
   }
   return turns;
 }
-function currentLiveHistory(){return typeof current!=='undefined'&&current?.messages?.length?liveHistory(current.messages):[];}
+function currentLiveHistory(){
+  if(typeof current==='undefined'||!current?.messages?.length)return [];
+  const messages=current.messages,history=liveHistory(messages);
+  if(history.length>=messages.length||typeof StarPersonalization==='undefined')return history;
+  const last=history.findLast(m=>m.role==='user');
+  const earlier=StarPersonalization.recall(messages,last?.content||'',{rejoining:true})
+    .filter(m=>!history.some(t=>t.content===m.content));
+  if(!earlier.length)return history;
+  // On rejoining a long call, reserve space for older camera descriptions.
+  // Keep their original roles and chronological order ahead of recent turns.
+  const encoder=new TextEncoder();
+  let room=6000;
+  const cost=m=>encoder.encode(m.content).length;
+  const highlights=earlier.filter(m=>cost(m)<=850);
+  for(const item of highlights)room-=cost(item);
+  const tail=[];
+  for(let i=history.length-1;i>=0&&tail.length+highlights.length<16;i--){
+    room-=cost(history[i]);
+    if(room<0)break;
+    tail.unshift(history[i]);
+  }
+  return tail.length?[...highlights,...tail]:history;
+}
+function bindLiveContext(state,owns,library){
+  if(typeof StarPersonalization==='undefined'||typeof current==='undefined'||!current)return;
+  const chat=current;
+  state.context=StarPersonalization.liveContext(chat,accountEmail,accountIdentityRevision,
+    ()=>rt===state&&current===chat&&state.ready&&!state.idleEnded&&owns(),rtSend,library);
+}
 $('connectRealtime').onclick=()=>connectRealtime();
 async function connectRealtime(dictation, voiceModel){
   if(rt||rtConnecting||busy||publicInsecure)return;const model=dictation?.model||voiceModel||selectedModel();if(!model?.categories.includes('realtime'))return;
@@ -464,7 +494,8 @@ async function connectRealtime(dictation, voiceModel){
     // Wait for an earlier cancelled preparation to release any unsent identity.
     await previousPreparation;if(!current())return;
     const history=model.id==='gpt-live-1.2'?currentLiveHistory():[];
-    operation=await StarProviderOperations.prepare('realtime',{...(history.length?{history}:{}),provider:model.provider,model:model.id,apiKey:key,chatMode,voice:$('voice')?.value||'',accent:$('accent')?.value||'auto',transcriptMode:model.outputs.includes('audio')?'conversation':undefined,transcriptionLanguage:model.outputs.includes('audio')?transcriptionLanguage:undefined,visualExplanations,webSearch,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',parameters:{},expectedEmail});
+    const librarySearch=Boolean(expectedEmail&&model.id==='gpt-live-1.2'&&$('librarySearch')?.checked);
+    operation=await StarProviderOperations.prepare('realtime',{...(history.length?{history}:{}),librarySearch,provider:model.provider,model:model.id,apiKey:key,chatMode,voice:$('voice')?.value||'',accent:$('accent')?.value||'auto',transcriptMode:model.outputs.includes('audio')?'conversation':undefined,transcriptionLanguage:model.outputs.includes('audio')?transcriptionLanguage:undefined,visualExplanations,webSearch,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',parameters:{},expectedEmail});
     if(!current()){if(operation.fresh)StarProviderOperations.discardUnsent(operation);return;}
     if(!operation.fresh){const previous=await StarProviderOperations.query(operation.id);if(!current())return;if(!['ABSENT','CLAIMED'].includes(previous.operationState))throw new StarProviderOperations.Pending(operation.id,previous.operationState,'The previous live session may already have been opened. Check its result or explicitly allow a separate session; audio will not be replayed.');}
     const audio=dictation?.audio||new AudioContext({sampleRate:24000});rt={model,audio,dictation,generation,ready:false,recording:false,playing:new Set(),nextPlay:0,transcripts:new Map(),ignoredResponses:new Set(),transcription:!model.outputs.includes('audio'),acceptAudio:true,visualExplanations,webSearch};
@@ -478,6 +509,7 @@ async function connectRealtime(dictation, voiceModel){
       // not keep a later connection waiting for an answer to this one.
       releasePreparation();
       const state=rt;
+      bindLiveContext(state,ownsOperation,librarySearch);
       const stream=await openMicrophone(state).catch(error=>{throw new Error(microphoneError(error));});
       if(rt!==state||!current()){stream.getTracks().forEach(track=>track.stop());return;}
       state.stream=stream;
@@ -490,6 +522,7 @@ async function connectRealtime(dictation, voiceModel){
       if(typeof RTCPeerConnection==='function'&&typeof LiveMedia!=='undefined'){
         try{
           state.rtc=LiveMedia.create(stream,{
+            cameraChanged:on=>state.context?.camera(on),
             started:()=>{if(rt===state&&!state.idleEnded)rtSend({type:'murmwick.webrtc.started'});},
             failed:message=>{if(rt===state)endRealtime(message);}
           });
@@ -644,6 +677,7 @@ async function settleRealtimeReceipt(id,owner){
 }
 function endRealtime(message=t("实时连接已结束。"),normal=false){
   const state=rt;
+  state?.context?.close();
   if(state?.progressTimer)liveProgress(state,'');
   if(state?.rejectionTimer)clearTimeout(state.rejectionTimer);
   finishRealtimeMapReply(state);rt=null;rtGeneration++;rtConnecting=false;

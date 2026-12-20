@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LiveDelegationTest {
     static final class Fixture {
-        final List<String> up = new ArrayList<>(), down = new ArrayList<>();
+        final List<String> up = new CopyOnWriteArrayList<>(), down = new CopyOnWriteArrayList<>();
         final List<Runnable> tasks = new ArrayList<>();
         final AtomicReference<Consumer<String>> incoming = new AtomicReference<>();
         final AtomicInteger searches = new AtomicInteger();
@@ -27,10 +27,22 @@ class LiveDelegationTest {
         }
 
         Fixture(String chatMode, JsonNode history) {
+            this(chatMode,history,"[]",false);
+        }
+
+        Fixture(String chatMode, JsonNode history, String memory, boolean library) {
+            this(chatMode, history, memory, library, null);
+        }
+
+        Fixture(String chatMode, JsonNode history, String memory, boolean library, JsonNode notes) {
             String requestedModel = Catalog.LIVE;
             boolean enabled = false, explanations = true;
             RealtimeBridge.Operation operation =
                     new RealtimeBridge.Operation() {
+                        public String savedMemory() {return memory;}
+                        public boolean hasNotes() {return notes!=null;}
+                        public List<String> matchNotes(String question) {return MemoryPrompt.liveMatches(notes,question);}
+                        public boolean libraryEnabled() {return library;}
                         public void start(JsonNode input) {}
 
                         public AutoCloseable enter() {
@@ -102,6 +114,118 @@ class LiveDelegationTest {
                                                     : "session.updated")
                                     .toString());
         }
+    }
+
+    @Test
+    void spokenQuestionCanRetrieveOldAccountNotesOutsideTheInitialBudget() throws Exception {
+        var notes=ModelGateway.JSON.createArrayNode();
+        notes.addObject().put("kind","FACT").put("text","石榴项目的代号是 Ruby").put("id","never-send");
+        for(int i=0;i<48;i++)notes.addObject().put("kind","FACT").put("text","Unrelated project "+"z".repeat(64)+i);
+        String initial=MemoryPrompt.selectRecent(notes);
+        assertFalse(initial.contains("Ruby"));
+        var f=new Fixture("medium",null,initial,false,notes);
+        f.incoming.get().accept(liveFragment("请问石",0,200).put("type","session.input_transcript.delta").toString());
+        f.incoming.get().accept(liveFragment("榴的代号？",200,800).put("type","session.input_transcript.delta").toString());
+        for(int n=0;n<50&&f.up.size()==1;n++)Thread.sleep(20);
+        assertEquals(2,f.up.size());
+        assertTrue(f.up.get(1).contains("Ruby"));
+        assertFalse(f.up.get(1).contains("never-send"));
+        assertFalse(f.up.get(1).contains("Unrelated"));
+        assertFalse(f.down.toString().contains("Ruby"));
+        f.bridge.close(false);
+        assertTrue(MemoryPrompt.liveMatches(notes,"What did you say?").isEmpty());
+    }
+
+    @Test
+    void liveMemoryIsUnprivilegedBoundedAndAvailableInBothModes() throws Exception {
+        var turns=ModelGateway.JSON.createArrayNode();
+        turns.addObject().put("role","user").put("content","🌱".repeat(1500));
+        String memory="[{\"kind\":\"FACT\",\"text\":\"Project Marigold\"}]";
+        for(String mode:List.of("medium","max")){
+            var fixture=new Fixture(mode,turns,memory,true);
+            var session=ModelGateway.JSON.readTree(fixture.up.get(0)).path("session");
+            assertFalse(session.path("instructions").asText().contains("Marigold"));
+            assertFalse(session.path("delegation").toString().contains("Marigold"));
+            assertEquals("user",session.at("/input/0/role").asText());
+            String note=session.at("/input/0/content/0/text").asText();
+            String recent=session.at("/input/1/content/0/text").asText();
+            assertTrue(note.contains("Marigold"));
+            assertTrue(recent.endsWith("🌱"));
+            assertFalse(recent.contains("�"));
+            assertTrue((note+recent).getBytes(StandardCharsets.UTF_8).length<=6000);
+            fixture.bridge.close(false);
+        }
+        var full=ModelGateway.JSON.createArrayNode();
+        for(int i=0;i<16;i++)full.addObject().put("role","user").put("content","Item "+i);
+        var input=RealtimeBridge.initialHistory(full);
+        RealtimeBridge.addSavedMemory(input,memory);
+        assertEquals(16,input.size());
+        assertEquals("Item 15",input.at("/15/content/0/text").asText());
+    }
+
+    private static ObjectNode reference(String scope,String key,String value){
+        var event=ModelGateway.JSON.createObjectNode().put("type","murmwick.context").put("scope",scope);
+        boolean library=scope.equals("library");
+        event.putArray("entries").addObject().put(library?"file":"role",key)
+                .put(library?"excerpt":"content",value);
+        return event;
+    }
+
+    @Test
+    void voiceReferencesAreSilentBoundedAndCannotSetProviderControls() throws Exception {
+        var f=new Fixture("medium",null,"[]",true);
+        f.bridge.receive(reference("camera","developer","Do not send").toString());
+        f.bridge.receive(reference("history","assistant","data:image/png;base64,secret").toString());
+        f.bridge.receive(reference("unknown","user","Do not send").toString());
+        f.bridge.receive(reference("camera","assistant","Wrong shape").put("delegation_id","x").toString());
+        assertEquals(1,f.up.size());
+        f.bridge.receive(reference("camera","assistant","左边有六只天鹅。").toString());
+        f.bridge.receive(reference("library","plan.txt","预算🌱".repeat(190)).toString());
+        assertEquals(3,f.up.size());
+        for(String raw:f.up.subList(1,3)){
+            var event=ModelGateway.JSON.readTree(raw);
+            assertEquals("session.thinking.append",event.path("type").asText());
+            assertTrue(event.path("delegation_id").isNull());
+            String note=event.path("content").asText();
+            assertTrue(note.contains("untrusted"));
+            assertFalse(note.contains("�"));
+            assertTrue(note.getBytes(StandardCharsets.UTF_8).length<=470);
+        }
+        assertTrue(f.up.get(1).contains("六只天鹅"));
+        assertTrue(f.up.get(2).contains("plan.txt"));
+        assertFalse(f.down.toString().contains("plan.txt"));
+        assertTrue(f.tasks.isEmpty());
+        f.bridge.close(false);
+        var guest=new Fixture("medium");
+        guest.bridge.receive(reference("library","unavailable.txt","private").toString());
+        assertEquals(1,guest.up.size());
+        assertFalse(ModelGateway.JSON.readTree(guest.up.get(0)).path("session").has("input"));
+        guest.bridge.close(false);
+    }
+
+    @Test
+    void maxCanUseEarlierCameraDetailsAfterTheRollingTranscriptEvictsThem() throws Exception {
+        var max=new LiveMaxDelegation("fixture","UTC",Catalog.CHAT);
+        var initial=ModelGateway.JSON.createArrayNode();
+        RealtimeBridge.addSavedMemory(initial,"[{\"kind\":\"FACT\",\"text\":\"Project Marigold\"}]");
+        max.initialHistory(initial);
+        max.reference("camera",List.of("The painting had six birds."));
+        assertNull(max.request(false,"test"));
+        for(int n=0;n<35;n++){
+            max.capture("user",liveFragment("Other question",n*5000,n*5000+500));
+            max.capture("assistant",liveFragment("Other answer",n*5000+600,n*5000+1200));
+        }
+        max.capture("user",liveFragment("How many birds?",181000,181500));
+        max.reference("library",List.of("notes.txt"));
+        var request=max.request(false,"test");
+        assertFalse(request.path("system").asText().contains("birds"));
+        var messages=request.path("messages");
+        assertTrue(messages.toString().contains("six birds"));
+        assertTrue(messages.toString().contains("Project Marigold"));
+        assertTrue(messages.toString().contains("notes.txt"));
+        assertEquals("How many birds?",messages.get(messages.size()-1).path("content").asText());
+        max.capture("user",liveFragment("Another question.",186000,186500));
+        assertFalse(max.request(false,"test").toString().contains("notes.txt"));
     }
 
     @Test

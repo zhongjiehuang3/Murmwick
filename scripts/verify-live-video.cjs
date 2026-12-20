@@ -42,7 +42,7 @@ async function run(browser, width, height) {
   });
   await page.addInitScript(simulate => {
     const getMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-    window.testCall = { video: [], audio: [], offers: 0, pcm: 0, reports: [] };
+    window.testCall = { video: [], audio: [], offers: 0, pcm: 0, reports: [], references: [] };
     const call = window.testCall;
     navigator.mediaDevices.getUserMedia = async options => {
       if (options.video && call.deny) throw new DOMException('Denied', 'NotAllowedError');
@@ -96,7 +96,8 @@ async function run(browser, width, height) {
           }
         } else if (message.type === 'murmwick.webrtc.started') {
           this.emit({ type: 'murmwick.ready' });
-        } else if (message.type === 'input_audio_buffer.append') call.pcm++;
+        } else if (message.type === 'murmwick.context') call.references.push(message);
+        else if (message.type === 'input_audio_buffer.append') call.pcm++;
         else if (message.type.startsWith('murmwick.input_audio.')) {
           this.emit({ type: message.type.replace('murmwick.', 'session.') + 'd', client_event_id: message.event_id });
         } else if (message.type === 'murmwick.close') {
@@ -154,8 +155,17 @@ async function run(browser, width, height) {
     await page.waitForFunction(() => rt.recording);
     await video.click();
     await page.waitForFunction(() => testCall.reports.length === 2);
+    await page.waitForFunction(() => testCall.references.some(r => r.scope==='camera' &&
+      r.entries.some(m=>m.role==='assistant'&&m.content==='A maple leaf.')));
     assert.deepEqual(await page.evaluate(() => [testCall.video[0].readyState, testCall.audio.at(-1).readyState]),
       ['ended', 'live']);
+    await page.evaluate(() => {
+      for(let i=0;i<52;i++)current.messages.push({role:i%2?'assistant':'user',content:'Another topic.'});
+      rt.socket.emit({type:'session.input_transcript.delta',delta:'刚才给你看的是什么？',start_ms:88000,end_ms:89800});
+    });
+    await page.waitForFunction(() => testCall.references.some(r => r.scope==='history' &&
+      r.entries.some(m=>m.role==='assistant'&&m.content==='A maple leaf.')));
+    assert.equal(await page.evaluate(()=>testCall.offers),1);
     await page.evaluate(() => setLanguage('zh'));
     assert.equal((await video.innerText()).trim(), '视频');
     await video.click();
@@ -198,6 +208,7 @@ async function run(browser, width, height) {
     const turns=requests[0].messages;
     assert.ok(turns.length<=60 && turns.length>=55);
     assert.equal(turns[0].role, 'user');
+    assert.match(turns[0].content,/A maple leaf\./);
     assert.equal(turns.at(-2).content, 'Fixture turn 85');
     assert.match(turns.at(-1).document, /^data:application\/pdf;base64,JVBER/);
     assert.equal(turns.at(-1).images, undefined);

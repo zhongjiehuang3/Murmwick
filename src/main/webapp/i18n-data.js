@@ -103,7 +103,7 @@ const UI_EN={
   "允许 Murmwick 自动搜索网页来回答问题。搜索可能产生费用。": "Let Murmwick automatically search the web for answers. Search may incur charges.",
   "更改会在下次语音连接时生效。": "Changes apply to the next voice connection.",
   "资料库搜索": "Library search",
-  "允许 Murmwick 在文字对话中查找资料库里相关的文本文件。": "Let Murmwick look for relevant text files in your Library when answering in chat.",
+  "允许在文字对话和语音通话中，把资料库里相关的文本片段提供给模型。": "Share relevant excerpts from Library text files with the model in chats and voice calls.",
   "这些选择保存在当前浏览器。": "These choices are saved in this browser.",
   "继续最近的话题": "Revisit a recent topic",
   "查看资料库文件": "Explore a Library file",

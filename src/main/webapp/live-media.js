@@ -101,7 +101,7 @@ const LiveMedia = (() => {
     } };
   }
 
-  function create(stream, { started, failed }) {
+  function create(stream, { started, failed, cameraChanged }) {
     const peer = new RTCPeerConnection();
     const microphone = peer.addTrack(stream.getAudioTracks()[0], stream);
     const video = peer.addTransceiver('video', { direction: 'sendonly' });
@@ -155,10 +155,11 @@ const LiveMedia = (() => {
     }
 
     function report(on) {
+      cameraChanged?.(on);
       if (events.readyState !== 'open') return;
       const content = on
         ? 'The caller is sharing the camera. New frames show the current view.'
-        : 'The caller stopped sharing the camera. Earlier frames are history. You have no live view.';
+        : 'Camera off. You have no live view. Keep using the descriptions and quantities from our conversation as past observations when asked.';
       try {
         events.send(JSON.stringify({ type: 'session.thinking.append', event_id: 'camera_' + crypto.randomUUID(),
           delegation_id: null, content }));

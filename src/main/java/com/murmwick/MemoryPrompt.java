@@ -10,15 +10,39 @@ final class MemoryPrompt {
     record Snapshot(long user,String generation,long revision,String context) {}
     private MemoryPrompt() {}
     static Snapshot read(AtomicFileStorage storage,ProviderOperations.Owner owner,long user,String generation,JsonNode request)throws Exception{
+        return read(storage,owner,user,generation,request,ignored->{});
+    }
+    static Snapshot read(AtomicFileStorage storage,ProviderOperations.Owner owner,long user,String generation,
+                         JsonNode request,java.util.function.Consumer<JsonNode> onEnabled)throws Exception{
         byte[] key=Base64.getDecoder().decode(storage.database.config.getProperty("vault.key",""));
         return storage.database.run(UUID.randomUUID().toString(),c->{
             owner.verify().verify(c);ObjectNode result=AccountMemories.promptSnapshot(c,user,generation,key);
             if(!result.path("enabled").asBoolean())return null;
+            onEnabled.accept(result.path("memories"));
             JsonNode messages=request.path("messages");
             String query=messages.path(messages.size()-1).path("content").asText().split("Murmwick Library excerpts",2)[0];
             String serialized=selectRelevant(result.path("memories"),query);
             return new Snapshot(user,generation,result.path("revision").longValue(),serialized);
         });
+    }
+    // Search the same frozen set when a topic first comes up mid-call. Only
+    // matched text leaves the relay, never IDs, account metadata or ciphertext.
+    static java.util.List<String> liveMatches(JsonNode memories,String question){
+        if(memories==null||memories.isEmpty())return java.util.List.of();
+        var words=terms(question.replace('.',' '));
+        words.removeAll(java.util.Set.of("the","what","can","you","have","was","my","for","are","is","do","did",
+                "and","how","where","about","remember","this","that","your","tell","please","我的","什么","之前",
+                "记得","还记","你能","能不","不能","的是","刚刚","刚才","是什","告诉","一下","帮我"));
+        if(words.isEmpty())return java.util.List.of();
+        var scores=new java.util.LinkedHashMap<String,Integer>();
+        for(int i=memories.size()-1;i>=0;i--){
+            String text=memories.get(i).path("text").asText();
+            var hits=terms(text.replace('.',' '));
+            hits.retainAll(words);
+            if(!hits.isEmpty())scores.put(text,hits.size());
+        }
+        return scores.entrySet().stream().sorted(java.util.Map.Entry.<String,Integer>comparingByValue().reversed())
+                .limit(2).map(java.util.Map.Entry::getKey).toList();
     }
     private static java.util.Set<String> terms(String input){
         var words=new java.util.HashSet<String>();
