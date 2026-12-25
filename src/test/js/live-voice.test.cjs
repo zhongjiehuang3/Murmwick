@@ -477,3 +477,22 @@ test('a rejected in-call command expires and never poisons the session close rec
   ctx.rtEvent({type:'murmwick.error',errorCode:'access_denied',message:'Access denied'});
   assert.equal(state.failureMessage,'Access denied');
 });
+
+test('a safety refusal clears only the pending turn and leaves the microphone connected', () => {
+  const ui={realtimeNotice:{},liveThinking:{}},timers=[];
+  const state={model:{id:'gpt-live-1.2'},ready:true,recording:true,reasoningDelegation:'first',awaitingSpeech:true};
+  const ctx=vm.createContext({rt:state,$:id=>ui[id],t:x=>x,clearTimeout(){},setTimeout:fn=>timers.push(fn),
+    realtimeNotice:text=>ui.realtimeNotice.textContent=text,endRealtime:assert.fail});
+  vm.runInContext(section('function rtEvent(event){', "$('connectRealtime').onclick"),ctx);
+  ctx.rtEvent({type:'murmwick.turn_declined'});
+  assert.match(ui.realtimeNotice.textContent,/敏感内容/);
+  assert.equal(state.reasoningDelegation,null);
+  assert.equal(state.failureMessage,undefined);
+  assert.equal(state.recording,true);
+  assert.equal(ui.liveThinking.hidden,true);
+  ctx.rtEvent({type:'murmwick.live_reasoning',delegationId:'second',status:'thinking'});
+  assert.equal(state.reasoningDelegation,'second');
+  assert.equal(ui.liveThinking.hidden,false);
+  timers[0]();
+  assert.equal(ui.realtimeNotice.textContent,'');
+});

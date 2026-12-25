@@ -77,6 +77,7 @@ async function run(browser, width, height) {
         const message = JSON.parse(text);
         if (message.type === 'murmwick.connect') {
           call.offers++;
+          if (message.accent !== 'british') throw Error('Expected British English by default');
           if (message.model !== 'gpt-live-1.2' || !message.sdp?.includes('m=video') || !message.sdp.includes('H264/'))
             throw Error('Expected Live 1.2 with H.264');
           const remote = call.remote = new RTCPeerConnection();
@@ -116,6 +117,9 @@ async function run(browser, width, height) {
     await page.locator('#necessaryCookies').click();
     await page.locator('#startVoice').click();
     await page.waitForFunction(() => rt?.recording && !document.getElementById('videoRealtime').disabled);
+    await page.evaluate(() => rt.socket.emit({ type: 'murmwick.turn_declined' }));
+    assert.match(await page.locator('#realtimeNotice').innerText(), /sensitive/);
+    assert.equal(await page.evaluate(() => rt.recording && rt.ready && !rt.failureMessage), true);
     assert.equal(await page.evaluate(() => testCall.video.length), 0);
     const video = page.locator('#videoRealtime');
     await page.evaluate(() => { testCall.deny = true; });

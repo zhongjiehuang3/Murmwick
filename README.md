@@ -17,7 +17,8 @@ Murmwick's first preview combines a bilingual web workspace with a native deskto
 - Select several files in Trash for one confirmed permanent deletion. Deleting a chat leaves files in place unless you check the option to move its uploads and generated files to trash. Newly linked files already borrowed from the library are excluded.
 - Sign in to an existing account to save conversations, files and encrypted API keys. Registration is closed. Guests have temporary sessions.
 - Enable account memory in Personalization to add or correct preferences. Future chats and calls can use saved preferences and notes that match the current question. A reply can show how many notes were supplied to the model. Automatic extraction and summaries can incur OpenAI charges.
-- Preview and confirm a profile photo or a reset to the default avatar. The account menu displays time remaining until the ten-minute inactivity timeout. Opening the menu to check the timer does not renew the session.
+- Preview and confirm a profile photo or a reset to the default avatar. New sign-ins expire after ten minutes of inactivity. Checking the timer leaves the deadline unchanged.
+- In **Settings → Login sessions**, choose **No idle timeout** for this sign-in on a trusted device. Review active browsers and up to eight recently ended sessions, or sign out a device. Each account can keep up to 16 untimed sessions. The browser needs its session cookie. Service restarts end these sessions and clear recent history.
 
 The web catalogue accepts the two listed OpenAI model IDs. The server rejects unsupported models, third-party gateways and custom endpoint URLs. Old chat records and existing files remain accessible.
 
@@ -46,6 +47,8 @@ If sound stops after opening the camera, tap **Restore sound**. This resumes pla
 After stopping video, ask about what you showed earlier. Murmwick can bring back up to three relevant quotes from the same chat, including quantities and corrections. It marks transcript messages associated with the camera so they can be found after a long discussion or when you return to the same chat. This also works when you switch languages. The app saves no extra frames. A detail that was never described may be unavailable.
 
 Under **Personalization**, **Memory** lets a new call use saved account notes and find matching notes as the topic changes. A spoken description does not create a permanent memory. **Library search** lets the model receive brief excerpts from up to two relevant active UTF-8 text files per question. It checks up to three candidates from the first 40 files, each up to 128 KiB. Retrieval can time out. Attach a PDF through the chat composer to discuss it. Turn off Library search to stop new lookups. Restart the call to start with a fresh context after changing settings.
+
+Voice defaults to British English. A per-question safety refusal leaves the call open when the provider allows it. The relay sends transport keepalives and ends unattended calls after 30 minutes without dialogue. Only user input and detected speech refresh a timed sign-in. A provider closure or lost authorisation still ends the call. Reconnect manually to avoid automatic rebilling.
 
 ## Live camera
 

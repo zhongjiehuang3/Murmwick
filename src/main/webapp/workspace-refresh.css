@@ -803,3 +803,16 @@ main:has(#liveVideoView:not([hidden])) .composer-area { max-height:72dvh; paddin
   #realtimePanel:has(#liveVideoView:not([hidden])) { display:flow-root; padding-block:8px; }
   #liveVideoView:not([hidden]) { float:right; width:42%; margin:0 0 0 1rem; }
 }
+
+#loginSettings .login-mode { margin: 1rem 0; padding: .9rem; background: #f4f0f8; border-radius: .75rem; }
+#loginSettings label, #loginSettings strong { font-size: .91rem; font-weight: 600; }
+#loginDuration { display: block; width: 100%; margin-top: .4rem; font-size: .88rem; min-height: 2.6rem; }
+#loginSettings p, .login-row small { display: block; color: #6b627a; line-height: 1.5; font-size: .81rem; margin: .35rem 0 0; }
+#loginSettings #loginStatus { margin: .3rem 0 .65rem; }
+#loginStatus:empty { display: none; }
+.login-heading, .login-row { display: flex; align-items: center; justify-content: space-between; gap: .7rem; }
+.login-row { padding: .85rem 0; border-top: 1px solid #e9e3ee; font-variant-numeric: tabular-nums; }
+.login-row > div { overflow-wrap: anywhere; }
+#loginSettings button { padding: .55rem .75rem; color: #923858; background: #fbf0f4; font-size: .82rem; flex-shrink: 0; }
+#loginSettings #refreshLogins { background: transparent; color: #5f497e; }
+#recentLogins summary { cursor: pointer; color: #5f497e; padding-block: .7rem; font-size: .86rem; }

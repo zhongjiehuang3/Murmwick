@@ -65,7 +65,7 @@ public final class AccountServlet extends HttpServlet {
         }catch(SQLException failure){try{opened.close();}catch(SQLException ignored){}throw failure;}
     }
     static boolean activeSession(HttpSession s) {
-        if(s==null||!(s.getAttribute(USER) instanceof Long)||!(s.getAttribute("murmwick.account.hash") instanceof byte[]))return false;
+        if(s==null||!AccountLogin.bound(s)||!(s.getAttribute(USER) instanceof Long)||!(s.getAttribute("murmwick.account.hash") instanceof byte[]))return false;
         try(Connection c=db(config());PreparedStatement q=c.prepareStatement("SELECT password_hash,email,generation FROM users WHERE id=? AND active=1")){
             q.setLong(1,(Long)s.getAttribute(USER));try(ResultSet r=q.executeQuery()){return r.next()&&MessageDigest.isEqual((byte[])s.getAttribute("murmwick.account.hash"),r.getBytes(1))&&Objects.equals(s.getAttribute(EMAIL),r.getString(2))&&Objects.equals(s.getAttribute("murmwick.account.generation"),r.getString(3));}
         }catch(Exception e){throw StorageFailure.unavailable();}
@@ -103,15 +103,31 @@ public final class AccountServlet extends HttpServlet {
     private void respond(HttpServletResponse r,int status,Object value)throws IOException {r.setStatus(status);r.setContentType("application/json;charset=UTF-8");r.setHeader("Cache-Control","no-store");ModelGateway.JSON.writeValue(r.getOutputStream(),value);}
     private void fail(HttpServletResponse r,int status,String text)throws IOException {respond(r,status,ModelGateway.JSON.createObjectNode().put("error",text));}
     private void unavailable(HttpServletResponse res)throws IOException{respond(res,503,ModelGateway.JSON.createObjectNode().put("error","服务器故障，请等待恢复").put("code","CLUSTER_UNAVAILABLE"));}
+    private static ObjectNode sessionStatus(HttpSession session,long remaining){
+        ObjectNode out=ModelGateway.JSON.createObjectNode().put("signedIn",remaining>0);
+        if(remaining>0)out.put("email",(String)session.getAttribute(EMAIL))
+            .put("unlimited",remaining==Long.MAX_VALUE)
+            .put("remainingMs",Math.min(remaining,AccountIdleSessions.IDLE_MILLIS));
+        return out;
+    }
     protected void doGet(HttpServletRequest req,HttpServletResponse res)throws IOException {
         if(req.getParameter("sessionStatus")!=null){
             try{Properties p=config();HttpSession s=req.getSession(false);if(!idleEnabled(p)){fail(res,404,"此查询当前不可用。");return;}
-                long remaining=idleRemaining(p,s);ObjectNode out=ModelGateway.JSON.createObjectNode().put("signedIn",remaining>0);
-                if(remaining>0)out.put("email",(String)s.getAttribute(EMAIL)).put("remainingMs",remaining);respond(res,200,out);
+                respond(res,200,sessionStatus(s,idleRemaining(p,s)));
             }catch(StorageFailure e){respond(res,e.status,ModelGateway.JSON.createObjectNode().put("code",e.code).put("error",e.getMessage()));}
             catch(Exception e){unavailable(res);}return;
         }
         HttpSession session=req.getSession(false);if(!activeSession(session)){respond(res,200,ModelGateway.JSON.createObjectNode().put("signedIn",false));return;}
+        if("1".equals(req.getParameter("sessions"))){
+            try{
+                Properties p=config();
+                if(!idleEnabled(p)){fail(res,404,"此查询当前不可用。");return;}
+                AccountLogin login=AccountLogin.current(session);
+                respond(res,200,idleTransaction(p,login::list));
+            }catch(StorageFailure e){respond(res,e.status,ModelGateway.JSON.createObjectNode().put("code",e.code).put("error",e.getMessage()));}
+            catch(Exception e){unavailable(res);}
+            return;
+        }
         if("1".equals(req.getParameter("desktopIdentity"))){
             respond(res,200,ModelGateway.JSON.createObjectNode().put("signedIn",true).put("email",(String)session.getAttribute(EMAIL)));return;
         }
@@ -137,7 +153,10 @@ public final class AccountServlet extends HttpServlet {
         if(action.equals("logout")){if(session!=null&&session.getAttribute(USER)!=null&&!Objects.equals(session.getAttribute(EMAIL),body.path("expectedEmail").asText())){fail(res,409,"账户已在另一个标签页更改，请刷新后重试。");return;}
             try{Properties p=config();if(idleEnabled(p)&&session!=null&&session.getAttribute(USER) instanceof Long user){String nonce=(String)session.getAttribute(AccountIdleSessions.ATTRIBUTE),generation=(String)session.getAttribute("murmwick.account.generation");idleTransaction(p,c->{AccountIdleSessions.revoke(c,nonce,user,generation);return null;});}}
             catch(StorageFailure e){respond(res,e.status,ModelGateway.JSON.createObjectNode().put("code",e.code).put("error",e.getMessage()));return;}catch(Exception e){unavailable(res);return;}
-            if(session!=null){session.removeAttribute(USER);session.removeAttribute(EMAIL);session.removeAttribute(AccountIdleSessions.ATTRIBUTE);req.changeSessionId();}respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",true));return;}
+            if(session!=null){session.removeAttribute(USER);session.removeAttribute(EMAIL);session.removeAttribute(AccountIdleSessions.ATTRIBUTE);
+                session.removeAttribute(AccountLogin.BINDING);session.removeAttribute(AccountLogin.MANAGED);
+                session.removeAttribute("murmwick.account.hash");session.removeAttribute("murmwick.account.generation");
+                session.setMaxInactiveInterval(SESSION_SECONDS);req.changeSessionId();}respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",true));return;}
         try {Properties p=config();
             if(action.equals("userActivity")&&idleEnabled(p)){
                 if(!activeSession(session)){respond(res,200,ModelGateway.JSON.createObjectNode().put("signedIn",false));return;}
@@ -145,7 +164,7 @@ public final class AccountServlet extends HttpServlet {
                 JsonNode age=body.path("activityAgeMs");if(!age.isIntegralNumber()||!age.canConvertToInt()||age.intValue()<0||age.intValue()>AccountIdleSessions.MAX_ACTIVITY_AGE_MILLIS){fail(res,400,"活动时间无效。");return;}
                 String nonce=(String)session.getAttribute(AccountIdleSessions.ATTRIBUTE),generation=(String)session.getAttribute("murmwick.account.generation");long user=(Long)session.getAttribute(USER);
                 long remaining=nonce==null?0:idleTransaction(p,c->AccountIdleSessions.touch(c,nonce,user,generation,age.intValue()));
-                ObjectNode out=ModelGateway.JSON.createObjectNode().put("signedIn",remaining>0);if(remaining>0)out.put("email",(String)session.getAttribute(EMAIL)).put("remainingMs",remaining);respond(res,200,out);return;
+                respond(res,200,sessionStatus(session,remaining));return;
             }
             if(action.equals("loginStatus")){
                 if(!"true".equals(p.getProperty("storage.replicated"))||!"atomic".equals(p.getProperty("storage.transactionMode"))){fail(res,400,"此查询当前不可用。");return;}
@@ -169,10 +188,41 @@ public final class AccountServlet extends HttpServlet {
                     if(remaining==0){respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",false).put("code","SESSION_ENDED"));return;}
                 }
                 if(atomic)AtomicLoginThrottle.complete(p,attempt,true);else FAILURES.remove(address);
-                session=req.getSession(true);req.changeSessionId();session.setAttribute(USER,id);session.setAttribute(EMAIL,email);session.setAttribute("murmwick.account.hash",expectedHash);session.setAttribute("murmwick.account.generation",generation);if(idleEnabled(p))session.setAttribute(AccountIdleSessions.ATTRIBUTE,attempt.operation());session.setMaxInactiveInterval(SESSION_SECONDS);respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",true));return;
+                session=req.getSession(true);req.changeSessionId();session.setAttribute(USER,id);session.setAttribute(EMAIL,email);session.setAttribute("murmwick.account.hash",expectedHash);session.setAttribute("murmwick.account.generation",generation);
+                if(idleEnabled(p)){
+                    session.setAttribute(AccountIdleSessions.ATTRIBUTE,attempt.operation());
+                    session.setAttribute(AccountLogin.MANAGED,true);
+                    session.setAttribute(AccountLogin.BINDING,new AccountLogin(attempt.operation(),id,generation,req.getHeader("User-Agent")));
+                }
+                session.setMaxInactiveInterval(SESSION_SECONDS);respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",true));return;
             }
             if(!activeSession(session)){fail(res,401,"请先登录。");return;}
             if(!Objects.equals(session.getAttribute(EMAIL),body.path("expectedEmail").asText())){fail(res,409,"账户已在另一个标签页更改，请刷新后重试。");return;}
+            if(idleEnabled(p)&&(action.equals("sessionTimeout")||action.equals("revokeSession"))){
+                AccountLogin login=AccountLogin.current(session);
+                if(!login.id.equals(body.path("current").asText())){
+                    fail(res,409,"账户已在另一个标签页更改，请刷新后重试。");return;
+                }
+                if(action.equals("sessionTimeout")){
+                    if(!body.path("unlimited").isBoolean()){fail(res,400,"请求无效。");return;}
+                    boolean unlimited=body.path("unlimited").booleanValue();
+                    long left=idleTransaction(p,c->AccountIdleSessions.touch(c,login.nonce,login.user,login.generation,0));
+                    if(left==0){fail(res,401,"登录会话已结束，请重新登录原账户。");return;}
+                    if(unlimited)login.checkLimit();
+                    AtomicHttp.afterCommit(req,()->login.setUnlimited(unlimited));
+                }else{
+                    AccountLogin target=login.other(body.path("id").asText());
+                    if(target==null){fail(res,404,"找不到该登录会话。");return;}
+                    idleTransaction(p,c->{
+                        if(AccountIdleSessions.remaining(c,login.nonce,login.user,login.generation)<=0)
+                            throw new StorageFailure(401,"SESSION_ENDED","登录会话已结束，请重新登录原账户。");
+                        AccountIdleSessions.revoke(c,target.nonce,login.user,login.generation);
+                        return null;
+                    });
+                    AtomicHttp.afterCommit(req,target::disconnect);
+                }
+                respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",true));return;
+            }
             if(action.equals("setAvatar")){
                 byte[] image=AccountAvatar.decode(body.path("avatar"));
                 long id=(Long)session.getAttribute(USER);String generation=(String)session.getAttribute("murmwick.account.generation");
@@ -198,7 +248,10 @@ public final class AccountServlet extends HttpServlet {
                     q.setLong(1,id);try(ResultSet r=q.executeQuery()){if(!r.next()||!MessageDigest.isEqual(hash(old,r.getBytes(1)),r.getBytes(2))){if(atomic)AtomicLoginThrottle.complete(p,attempt,403);fail(res,403,"当前密码不正确。");return;}}
                     byte[] salt=new byte[16];new SecureRandom().nextBytes(salt);byte[] hashed=hash(next,salt);
                     try(PreparedStatement u=c.prepareStatement("UPDATE users SET password_salt=?,password_hash=? WHERE id=?")){u.setBytes(1,salt);u.setBytes(2,hashed);u.setLong(3,id);u.executeUpdate();}
-                }if(atomic)AtomicLoginThrottle.complete(p,attempt,true);session.removeAttribute("murmwick.password.attempts");session.setAttribute("murmwick.account.hash",hashedForSession(session));req.changeSessionId();respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",true));return;
+                }
+                if(session.getAttribute(AccountLogin.BINDING) instanceof AccountLogin login)
+                    AtomicHttp.afterCommit(req,login::disconnectOthers);
+                if(atomic)AtomicLoginThrottle.complete(p,attempt,true);session.removeAttribute("murmwick.password.attempts");session.setAttribute("murmwick.account.hash",hashedForSession(session));req.changeSessionId();respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",true));return;
             }
             if(action.equals("addKey")||action.equals("selectKey")||action.equals("deleteKey")){
                 String provider=body.path("provider").asText(),id=body.path("id").asText(""),value=body.path("key").asText("").trim(),label=body.path("label").asText("").trim();long user=(Long)session.getAttribute(USER);

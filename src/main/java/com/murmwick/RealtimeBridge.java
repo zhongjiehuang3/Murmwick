@@ -14,8 +14,16 @@ import java.util.function.*;
 
 /** A per-connection, in-memory relay. No URL ever contains credentials. */
 final class RealtimeBridge {
-    interface Socket { CompletionStage<Void> send(String text); void close(); }
-    interface Downstream { CompletionStage<Void> send(String text); void close(); }
+    interface Socket {
+        CompletionStage<Void> send(String text);
+        default CompletionStage<Void> ping(){return CompletableFuture.completedFuture(null);}
+        void close();
+    }
+    interface Downstream {
+        CompletionStage<Void> send(String text);
+        default void ping()throws IOException {}
+        void close();
+    }
     interface Connector {
         CompletableFuture<Socket> open(String model,String key,Consumer<String> receive,Runnable closed,Consumer<Throwable> failed);
         default CompletableFuture<LiveWebRtc.Connection> negotiate(String key,ObjectNode request,Consumer<String> receive,Runnable closed,Consumer<Throwable> failed){
@@ -55,30 +63,79 @@ final class RealtimeBridge {
     private long questionTime,questionRevision;
     private boolean answered;
     private List<String> lastMemory=List.of();
-    private long started=System.currentTimeMillis(),lastActivity=started;private boolean idleEnded;
+    private final LongSupplier clock;
+    private final long started;
+    private long lastActivity,lastDialogue,lastPing;
+    private boolean idleEnded;
+    private String declinedDelegation="";
     RealtimeBridge(Downstream downstream,Connector connector){this(downstream,connector,TEST_ONLY_NO_NETWORK);}
     RealtimeBridge(Downstream downstream,Connector connector,Operation operation){
         this(downstream,connector,operation,new ModelGateway()::chatForLiveMax,Runnable::run,8000);
     }
     RealtimeBridge(Downstream downstream,Connector connector,Operation operation,
                    LiveMaxDelegation.Backend maxBackend,Executor maxExecutor,long upstreamSendTimeoutMillis){
+        this(downstream,connector,operation,maxBackend,maxExecutor,upstreamSendTimeoutMillis,
+            ()->TimeUnit.NANOSECONDS.toMillis(System.nanoTime()));
+    }
+    RealtimeBridge(Downstream downstream,Connector connector,Operation operation,
+                   LiveMaxDelegation.Backend maxBackend,Executor maxExecutor,long upstreamSendTimeoutMillis,LongSupplier clock){
+        this.clock=clock;
+        started=lastActivity=lastDialogue=lastPing=clock.getAsLong();
         if(upstreamSendTimeoutMillis<=0)throw new IllegalArgumentException("Invalid realtime send timeout");
         this.downstream=downstream;this.connector=connector;this.operation=operation;
         this.maxBackend=maxBackend;this.maxExecutor=maxExecutor;
         this.upstreamSendTimeoutMillis=upstreamSendTimeoutMillis;
     }
+    synchronized void pong(){if(ready&&!liveClosing)lastActivity=clock.getAsLong();}
     synchronized boolean expired(){
-        if(!idleEnded)try{operation.verify();}catch(StorageFailure changed){if("SESSION_ENDED".equals(changed.code)){endIdleInput();return closed;}fail("实时授权已改变，原会话结果未知；不会自动重连或重放音频。");return true;}
-        catch(Exception changed){fail("实时授权已改变，原会话结果未知；不会自动重连或重放音频。");return true;}
-        long now=System.currentTimeMillis();return now-started>30*60*1000L||now-lastActivity>120000||(!ready&&now-started>20000);
+        long now=clock.getAsLong();
+        if(closed||liveClosing)return false;
+        try{operation.verify();}
+        catch(Exception changed){
+            if(changed instanceof StorageFailure failure&&"SESSION_ENDED".equals(failure.code)){
+                endIdleInput();return closed;
+            }
+            recordEnd("authorisation_check_failed");
+            fail("实时授权已改变，原会话结果未知；不会自动重连或重放音频。");
+            return closed;
+        }
+        if(!ready)return now-started>20000;
+        if(now-lastActivity>120000){recordEnd("transport_inactive");return true;}
+        // Bound the cost of an unattended call, without cutting off an active conversation.
+        if(now-lastDialogue>=TimeUnit.MINUTES.toMillis(30)){
+            recordEnd("conversation_inactive");
+            sendDown("{\"type\":\"murmwick.voice_idle\"}");
+            startLiveClose();
+            return false;
+        }
+        if(now-lastPing>=20000&&upstream!=null){
+            lastPing=now;
+            // Protocol control frames traverse idle proxies even when the browser
+            // throttles background timers. Neither is a user-activity report.
+            try{downstream.ping();}
+            catch(Exception lost){disconnected(true);return false;}
+            if(upChain.isDone())try{
+                upstream.ping().toCompletableFuture().orTimeout(upstreamSendTimeoutMillis,TimeUnit.MILLISECONDS)
+                    .whenComplete((v,e)->{if(e!=null)failUpstreamSend();});
+            }catch(RuntimeException lost){failUpstreamSend();}
+        }
+        return false;
+    }
+    private boolean endRecorded;
+    // Fixed categories and elapsed minutes only. Never log speech, provider messages or IDs.
+    private synchronized void recordEnd(String cause){
+        if(endRecorded||closed)return;
+        endRecorded=true;
+        System.getLogger(RealtimeBridge.class.getName()).log(System.Logger.Level.INFO,
+            "murmwick_live_end cause="+cause+" minutes="+TimeUnit.MILLISECONDS.toMinutes(clock.getAsLong()-started));
     }
     private synchronized void endIdleInput(){
-        if(idleEnded||closed)return;idleEnded=true;
+        if(idleEnded||closed)return;idleEnded=true;recordEnd("login_ended");
         sendDown("{\"type\":\"murmwick.session_ended\"}");
         if(ready||webRtc&&upstream!=null)startLiveClose();else close(true);
     }
     synchronized void receive(String text){
-        if(closed||idleEnded)return;lastActivity=System.currentTimeMillis();
+        if(closed||idleEnded)return;lastActivity=clock.getAsLong();
         try{
             if(text.length()>6*1024*1024)throw new IllegalArgumentException();
             JsonNode e=ModelGateway.JSON.readTree(text);String type=e.path("type").asText();
@@ -91,7 +148,7 @@ final class RealtimeBridge {
                 ObjectNode session=(ObjectNode)config.path("session");
                 ArrayNode history=initialHistory(e.path("history"));
                 Parameters.apply(session,Parameters.validate(e,item,"realtime"),item,"realtime");
-                applyAccent(session,e.path("accent").asText(),false);
+                applyAccent(session,e.path("accent").asText("british"),false);
                 appendInstructions(session,VOICE_ANSWER_GUIDANCE);
                 JsonNode mode=Catalog.chatMode(e, provider, Catalog.CHAT);
                 // Live's hosted delegation supports up to xhigh. At max, use
@@ -122,7 +179,7 @@ final class RealtimeBridge {
                 if(!history.isEmpty())session.set("input",history);
                 if(liveMax!=null)liveMax.initialHistory(history);
                 operation.verifyControl();
-                Runnable disconnected=()->fail("实时连接已结束。");
+                Runnable disconnected=()->{recordEnd("upstream_disconnected");fail("实时连接已结束。");};
                 Consumer<Throwable> rejected=error->fail("无法连接实时平台，请检查 Key、余额、模型权限和网络。");
                 try(AutoCloseable context=operation.enter()){
                     if(webRtc){
@@ -339,7 +396,7 @@ final class RealtimeBridge {
     }
     static void applyAccent(ObjectNode session,String accent,boolean transcription){
         if(accent.isBlank()||accent.equals("auto"))return;
-        String description=switch(accent){case "american"->"a natural American English accent";case "british"->"a natural British English accent";default->throw new IllegalArgumentException();};
+        String description=switch(accent){case "american"->"a natural American English accent";case "british"->"a natural British English accent with contemporary British pronunciation, vocabulary and phrasing";default->throw new IllegalArgumentException();};
         if(transcription)throw new IllegalArgumentException();
         String instructions=session.path("instructions").asText("");
         session.put("instructions",(instructions.isBlank()?"":instructions+"\n\n")+"When speaking English, use "+description+". Speak other languages naturally.");
@@ -614,6 +671,20 @@ final class RealtimeBridge {
             .put("event_id",speechEventId).putNull("delegation_id")
             .put("content",LiveMaxDelegation.speakingNotes(answer).get(0)).toString(),true);
     }
+    private void declineTurn(String id){
+        if(!id.isEmpty()&&(!id.equals(hostedId)&&!id.equals(pendingSpeechId)
+            &&(liveMax==null||liveMax.active==null||!id.equals(liveMax.active.id))))return;
+        String turn=id.isEmpty()?hostedId:id;
+        if(!turn.isEmpty()){
+            declinedDelegation=turn;
+            liveExplanations.remove(turn);
+            liveExplanationOffsets.remove(turn);
+            liveCitations.remove(turn);
+        }
+        if(liveMax!=null)liveMax.cancel();
+        hostedId=hostedText=hostedItem=pendingSpeechId=speechEventId="";
+        sendDown("{\"type\":\"murmwick.turn_declined\"}");
+    }
     private void providerError(JsonNode detail){
         String code=detail.path("code").asText("");
         if(code.isBlank()&&"invalid_request_error".equals(detail.path("type").asText()))
@@ -705,6 +776,7 @@ final class RealtimeBridge {
         if(!currentLiveMax(context,task))return;
         try{operation.verify();}
         catch(Exception changed){fail("实时授权已改变，推理结果未应用。");return;}
+        if(result!=null&&result.path("declined").asBoolean()){task.work=null;declineTurn(task.id);return;}
         String speech=result==null?"":answerText(result.path("text").asText(""));
         if(speech.isBlank()){
             context.active=null;
@@ -770,10 +842,11 @@ final class RealtimeBridge {
         throw new IllegalArgumentException();
     }
     synchronized void receiveUpstream(String text){
-        if(closed)return;lastActivity=System.currentTimeMillis();
+        if(closed)return;lastActivity=clock.getAsLong();
         try{
             JsonNode event=ModelGateway.JSON.readTree(text);String type=event.path("type").asText();
             if(type.equals("session.closed")){
+                recordEnd(liveClosing?"close_requested":"provider_closed");
                 liveConfirmedClosed=true;
                 if(downstreamGone){close(false);return;}
                 sendDown("{\"type\":\"murmwick.closed\"}").whenComplete((v,e)->close(e!=null));return;
@@ -785,12 +858,14 @@ final class RealtimeBridge {
             // old browser. Consume the already-started upstream turn only to
             // terminate it; realtime audio is not retained for replay.
             if(idleEnded){if(type.equals("error"))close(true);return;}
+            if(ready&&!liveClosing&&LiveRefusal.event(event)){declineTurn("");return;}
             if(liveMax!=null&&handleLiveMaxEvent(event,type))return;
             if(type.equals("error")){providerError(event.path("error"));return;}
             if(type.equals("session.input_transcript.delta")||type.equals("session.output_transcript.delta")){
                 if(type.equals("session.input_transcript.delta"))hearQuestion(event.path("delta").asText(""));
                 else answered=true;
                 if(!event.path("delta").asText("").isBlank()){
+                    lastDialogue=lastActivity;
                     pendingSpeechId="";
                     // Speech while the backend is still working also cancels
                     // our fallback cue, even if the user pauses before completion.
@@ -816,6 +891,8 @@ final class RealtimeBridge {
             }
             if(type.equals("response.event")){
                 JsonNode nested=event.path("event");String nestedType=nested.path("type").asText(),delegationId=event.path("delegation_id").asText();
+                if(!declinedDelegation.isEmpty()&&declinedDelegation.equals(delegationId))return;
+                if(ready&&!liveClosing&&LiveRefusal.event(nested)){declineTurn(delegationId);return;}
                 hostedResponse(delegationId,nested,nestedType);
                 if(explanations)handleLiveExplanation(delegationId,nested);
                 if(!webSearch)return;
@@ -864,7 +941,7 @@ final class RealtimeBridge {
         upChain.whenComplete((v,e)->{synchronized(this){upBytes-=text.length();}if(e!=null)failUpstreamSend();});
     }
     private synchronized void failUpstreamSend(){
-        if(closed||upstreamSendFailed)return;upstreamSendFailed=true;failed=true;
+        if(closed||upstreamSendFailed)return;upstreamSendFailed=true;failed=true;recordEnd("upstream_send_failed");
         // A failed or stuck send leaves the upstream output path unusable.
         // Do not queue session.close behind it or replay any audio.
         if(downstreamGone){close(true);return;}
@@ -887,6 +964,7 @@ final class RealtimeBridge {
         sendDown(ModelGateway.JSON.createObjectNode().put("type","murmwick.error").put("message",message).toString()).whenComplete((v,e)->close());
     }
     synchronized void disconnected(boolean uncertain){
+        recordEnd("client_disconnected");
         downstreamGone=true;downstreamUncertain|=uncertain;
         if((ready||webRtc)&&!closed&&upstream!=null){startLiveClose();return;}
         close(uncertain);
@@ -910,6 +988,7 @@ final class RealtimeBridge {
             };
             return client.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(12)).header("Authorization","Bearer "+key).buildAsync(uri,listener).thenApply(ws->new Socket(){
                 public CompletionStage<Void> send(String text){if(!live.active())return CompletableFuture.failedFuture(new IOException("Realtime operation ended"));return ws.sendText(text,true).thenApply(s->null);}
+                public CompletionStage<Void> ping(){return ws.sendPing(java.nio.ByteBuffer.allocate(0)).thenApply(s->null);}
                 public void close(){try{ws.sendClose(1000,"Session ended").orTimeout(2,TimeUnit.SECONDS).whenComplete((v,e)->ws.abort());}catch(RuntimeException failedClose){ws.abort();}}
             });
     }

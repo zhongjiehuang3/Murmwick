@@ -295,7 +295,7 @@ function configureTask(keepAttachments = false) {
   $('prompt').required=!['transcription','audiofx'].includes(task)&&!(task==='chat'&&$('inputFile').files.length);
   if(task==='realtime'&&m.outputs.includes('audio')){
     const label=document.createElement('label');label.textContent=t('英语口音');const select=document.createElement('select');select.id='accent';
-    select.append(new Option(t('自然口音'),'auto'),new Option(t('美式英语'),'american'),new Option(t('英式英语'),'british'));label.append(select);$('generationOptions').append(label);
+    select.append(new Option(t('自然口音'),'auto'),new Option(t('美式英语'),'american'),new Option(t('英式英语'),'british'));select.value='british';label.append(select);$('generationOptions').append(label);
     if(!m.id?.startsWith('gpt-live-1')){const recognition=document.createElement('label');recognition.textContent=t('识别语言');const languages=document.createElement('select');languages.id='recognitionLanguage';
     languages.append(new Option(t('自动识别'),'auto'),new Option(t('中文'),'zh'),new Option(t('英语'),'en'));languages.value=realtimeRecognitionLanguage;languages.addEventListener('change',()=>{if(['auto','zh','en'].includes(languages.value))realtimeRecognitionLanguage=languages.value;});recognition.append(languages);$('generationOptions').append(recognition);}
   }

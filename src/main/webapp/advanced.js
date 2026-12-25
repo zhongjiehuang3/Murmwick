@@ -86,6 +86,7 @@ function expireRealtime(){
   const state=rt;if(!state)return false;if(state.idleEnded)return true;state.idleEnded=true;if(state.rtcPing)clearInterval(state.rtcPing);state.rtc?.close();state.recording=false;state.stopping=false;state.speechActive=false;state.acceptAudio=false;stopPlayback(state);
   if(state.progressTimer)liveProgress(state,'');
   if(state.rejectionTimer)clearTimeout(state.rejectionTimer);
+  if(state.declineTimer)clearTimeout(state.declineTimer);
   clearTimeout(state.micTimer);state.source?.disconnect();state.capture?.disconnect();state.stream?.getTracks().forEach(track=>track.stop());
   if(state.dictation){endRealtime(t('登录状态已结束，听写已停止。'));return true;}
   realtimeMicStatus('');realtimeNotice(t('登录状态已结束，实时语音可能中断；请重新登录原账户。'));realtimeUi();return true;
@@ -177,6 +178,12 @@ function rtEvent(event){
     return;
   }
   if(event.type==='murmwick.web_search'){if(typeof StarRealtimeSearch!=='undefined')StarRealtimeSearch.handle(event,rt,{notice:realtimeNotice,t});return;}
+  if(event.type==='murmwick.voice_idle'){rt.idleNotice=t('连续 30 分钟无对话，语音已结束。');realtimeNotice(rt.idleNotice);return;}
+  if(event.type==='murmwick.closed'){
+    rt.providerClosed=true;
+    endRealtime(rt.failureMessage||rt.idleNotice||t('语音服务已结束本次通话。可以在此对话中重新连接。'));
+    return;
+  }
   if(event.type==='murmwick.session_ended'){expireRealtime();if(typeof StarSessionIdle!=='undefined')StarSessionIdle.check();return;}
   if(event.type==='murmwick.webrtc.answer'&&rt.rtc){
     const state=rt;
@@ -194,7 +201,24 @@ function rtEvent(event){
       },30000);
       $('realtimeDetails').open=false;
     }else if(typeof $==='function'&&$('liveVideoStatus'))$('liveVideoStatus').textContent=t('当前连接不支持视频，语音仍可继续。');
-    clearTimeout(rt.connectTimer);realtimeState(rt.transcription?t("转写已连接"):t("语音已连接"));realtimeNotice(t('正在开启麦克风；会话最长 30 分钟。'));realtimeUi();beginRecording();return;}
+    clearTimeout(rt.connectTimer);realtimeState(rt.transcription?t("转写已连接"):t("语音已连接"));realtimeNotice(t('正在开启麦克风。连续 30 分钟无对话会自动挂断。'));realtimeUi();beginRecording();return;}
+  if(event.type==='murmwick.turn_declined'){
+    if(!rt.ready||rt.dictation||rt.failureMessage)return;
+    const state=rt,notice=$('realtimeNotice'),now=Date.now();
+    if(now-state.lastDeclined<1000)return;
+    state.lastDeclined=now;
+    state.clearRejection?.();
+    state.reasoningDelegation=null;
+    state.awaitingSpeech=false;
+    liveProgress(state,'');
+    const text=t('这个问题可能涉及敏感内容，助手无法回答。语音仍已连接，可以换个问题。');
+    realtimeNotice(text);
+    clearTimeout(state.declineTimer);
+    state.declineTimer=setTimeout(()=>{
+      if(rt===state&&notice.textContent===text)realtimeNotice('');
+    },7000);
+    return;
+  }
   if(event.type==='murmwick.error'){
     if(rt.liveControl&&rt.liveControl.id===event.client_event_id){const control=rt.liveControl;clearTimeout(control.timer);rt.liveControl=null;control.reject(new Error(event.message));return;}
     if(rt.ready&&!rt.dictation&&event.errorCode==='invalid_request_error'){
@@ -495,7 +519,7 @@ async function connectRealtime(dictation, voiceModel){
     await previousPreparation;if(!current())return;
     const history=model.id==='gpt-live-1.2'?currentLiveHistory():[];
     const librarySearch=Boolean(expectedEmail&&model.id==='gpt-live-1.2'&&$('librarySearch')?.checked);
-    operation=await StarProviderOperations.prepare('realtime',{...(history.length?{history}:{}),librarySearch,provider:model.provider,model:model.id,apiKey:key,chatMode,voice:$('voice')?.value||'',accent:$('accent')?.value||'auto',transcriptMode:model.outputs.includes('audio')?'conversation':undefined,transcriptionLanguage:model.outputs.includes('audio')?transcriptionLanguage:undefined,visualExplanations,webSearch,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',parameters:{},expectedEmail});
+    operation=await StarProviderOperations.prepare('realtime',{...(history.length?{history}:{}),librarySearch,provider:model.provider,model:model.id,apiKey:key,chatMode,voice:$('voice')?.value||'',accent:$('accent')?.value||'british',transcriptMode:model.outputs.includes('audio')?'conversation':undefined,transcriptionLanguage:model.outputs.includes('audio')?transcriptionLanguage:undefined,visualExplanations,webSearch,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',parameters:{},expectedEmail});
     if(!current()){if(operation.fresh)StarProviderOperations.discardUnsent(operation);return;}
     if(!operation.fresh){const previous=await StarProviderOperations.query(operation.id);if(!current())return;if(!['ABSENT','CLAIMED'].includes(previous.operationState))throw new StarProviderOperations.Pending(operation.id,previous.operationState,'The previous live session may already have been opened. Check its result or explicitly allow a separate session; audio will not be replayed.');}
     const audio=dictation?.audio||new AudioContext({sampleRate:24000});rt={model,audio,dictation,generation,ready:false,recording:false,playing:new Set(),nextPlay:0,transcripts:new Map(),ignoredResponses:new Set(),transcription:!model.outputs.includes('audio'),acceptAudio:true,visualExplanations,webSearch};
@@ -680,6 +704,7 @@ function endRealtime(message=t("实时连接已结束。"),normal=false){
   state?.context?.close();
   if(state?.progressTimer)liveProgress(state,'');
   if(state?.rejectionTimer)clearTimeout(state.rejectionTimer);
+  if(state?.declineTimer)clearTimeout(state.declineTimer);
   finishRealtimeMapReply(state);rt=null;rtGeneration++;rtConnecting=false;
   if(typeof composerVoice!=='undefined'&&composerVoice){
     composerVoice=false;
@@ -693,7 +718,11 @@ function endRealtime(message=t("实时连接已结束。"),normal=false){
     if(state.rtcPing)clearInterval(state.rtcPing);
     if(orderly)state.rtc?.finish();else state.rtc?.close();
     if(typeof $==='function'&&$('liveVideoStatus'))$('liveVideoStatus').textContent='';
-    if(orderly){const owner=StarProviderOperations.ownerGuard();
+    if(state.providerClosed){
+      const owner=StarProviderOperations.ownerGuard();
+      state.socket.onclose=()=>settleRealtimeReceipt(state.operationId,owner);
+      state.socket.close(1000,'Session ended');
+    }else if(orderly){const owner=StarProviderOperations.ownerGuard();
       if(state.model?.id?.startsWith('gpt-live-1')){
         // Live reports final usage asynchronously; keep the socket open until
         // the bridge observes session.closed, then reconcile the receipt.

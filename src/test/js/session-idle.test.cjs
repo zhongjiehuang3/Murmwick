@@ -343,3 +343,23 @@ test('menu actions, composer clicks and actual typing still renew the session', 
     assert.deepEqual(h.requests, ['api/account?sessionStatus=1', 'userActivity']);
   }
 });
+
+test('unlimited sign-in has no ticking deadline but still checks revocation and can return to ten minutes', async () => {
+  const h = harness();
+  h.status = { signedIn: true, email: 'owner@example.test', remainingMs: 600000, unlimited: true };
+  h.manager.sync();
+  await Promise.resolve();
+  assert.equal(h.countdown.state,'unlimited');
+  await h.advance(7200000);
+  assert.equal(h.expired,0);
+  assert.equal(h.statusCalls,2);
+  assert.equal(h.calls.length,0);
+  h.status = { signedIn:true, email:'owner@example.test', remainingMs:600000, unlimited:false };
+  await h.manager.check();
+  assert.deepEqual(h.countdown,{state:'active',seconds:600});
+  h.status = { signedIn:true, email:'owner@example.test', remainingMs:600000, unlimited:true };
+  await h.manager.check();
+  h.status = { signedIn:false };
+  await h.advance(60001);
+  assert.equal(h.expired,1);
+});

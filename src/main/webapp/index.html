@@ -5,10 +5,10 @@
   <meta name="description" content="Murmwick: a simple workspace for conversations with different AI models.">
   <title>Murmwick</title>
   <link rel="stylesheet" href="brand/identity.css">
-  <link rel="stylesheet" href="app.css?v=20261129-cookie-consent"><link rel="stylesheet" href="workspace-refresh.css?v=20261220-handoff">
+  <link rel="stylesheet" href="app.css?v=20261129-cookie-consent"><link rel="stylesheet" href="workspace-refresh.css?v=20261225-sessions">
   <link rel="stylesheet" href="vendor/katex/katex.min.css"><link rel="stylesheet" href="richtext.css?v=20261212-ink"><script src="storage-migration.js?v=20261129-cookie-consent" defer></script><script src="vendor/katex/katex.min.js" defer></script><script src="vendor/marked.min.js" defer></script><script src="vendor/purify.min.js" defer></script><script src="markdown.js?v=20261212-ink" defer></script><script src="visuals.js?v=20261212-ink" defer></script>
-  <script src="provider-media.js?v=20261129-client-protocol" defer></script><script src="storage.js?v=20261220-context" defer></script><script src="i18n-data.js?v=20261220-context" defer></script><script src="i18n.js?v=20261129-client-protocol" defer></script>
-  <link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=1.9.4"><link rel="stylesheet" href="city-maps.css?v=20261117-raster"><script src="vendor/leaflet/leaflet.js?v=1.9.4" defer></script><script src="city-maps.js?v=20261129-client-protocol" defer></script><script src="provider-operations.js?v=20261215-live" defer></script><script src="image-intent.js?v=20261129-client-protocol" defer></script><script src="image-edit-input.js?v=20261129-client-protocol" defer></script><script src="chat-files.js?v=20261212-astra" defer></script><script src="app.js?v=20261220-context" defer></script><script src="account.js?v=20261219-live" defer></script><script src="session-idle.js?v=20261212-menu-idle" defer></script><script src="chat-pages.js?v=20261129-client-protocol" defer></script><script src="cloud.js?v=20261220-context" defer></script><script src="memory.js?v=20261220-context" defer></script><script src="personalization.js?v=20261220-context" defer></script><script src="replies.js?v=20261212-ink" defer></script><script src="api-links.js?v=20261129-client-protocol" defer></script><script src="realtime-search-ui.js?v=20261129-client-protocol" defer></script><script src="live-media.js?v=20261220-context" defer></script><script src="advanced.js?v=20261220-context" defer></script>
+  <script src="provider-media.js?v=20261129-client-protocol" defer></script><script src="storage.js?v=20261220-context" defer></script><script src="i18n-data.js?v=20261225-sessions" defer></script><script src="i18n.js?v=20261129-client-protocol" defer></script>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=1.9.4"><link rel="stylesheet" href="city-maps.css?v=20261117-raster"><script src="vendor/leaflet/leaflet.js?v=1.9.4" defer></script><script src="city-maps.js?v=20261129-client-protocol" defer></script><script src="provider-operations.js?v=20261215-live" defer></script><script src="image-intent.js?v=20261129-client-protocol" defer></script><script src="image-edit-input.js?v=20261129-client-protocol" defer></script><script src="chat-files.js?v=20261212-astra" defer></script><script src="app.js?v=20261225-sessions" defer></script><script src="account.js?v=20261219-live" defer></script><script src="session-idle.js?v=20261225-sessions" defer></script><script src="chat-pages.js?v=20261129-client-protocol" defer></script><script src="cloud.js?v=20261220-context" defer></script><script src="memory.js?v=20261220-context" defer></script><script src="personalization.js?v=20261220-context" defer></script><script src="replies.js?v=20261212-ink" defer></script><script src="api-links.js?v=20261129-client-protocol" defer></script><script src="realtime-search-ui.js?v=20261129-client-protocol" defer></script><script src="live-media.js?v=20261225-sessions" defer></script><script src="advanced.js?v=20261225-sessions" defer></script>
   <script src="experience.js?v=20261220-handoff" defer></script><script src="cookie-settings.js?v=20261129-cookie-consent" defer></script>
   <script src="gentle-motion.js?v=20261129-client-protocol" defer></script><script src="workspace-ui.js?v=20261212-astra" defer></script><script src="realtime-disclosure.js?v=20261129-client-protocol" defer></script>
   <script src="desktop-connection.js?v=20261129-client-protocol" defer></script>
@@ -246,7 +246,23 @@
     </div></div>
   </section>
 </dialog>
-<dialog id="accountSettings" class="account-dialog" aria-labelledby="accountSettingsTitle"><h2 id="accountSettingsTitle">Settings</h2><p id="accountProfile"></p><details id="passwordSettings" class="account-disclosure"><summary>Change password</summary><form id="passwordForm"><label>Current password<input id="oldPassword" type="password" autocomplete="current-password" required></label><label>New password (12–256 characters)<input id="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Change password</button></form></details>
+<dialog id="accountSettings" class="account-dialog" aria-labelledby="accountSettingsTitle"><h2 id="accountSettingsTitle">Settings</h2><p id="accountProfile"></p>
+  <details id="loginSettings" class="account-disclosure">
+    <summary>Login sessions</summary>
+    <div class="login-mode">
+      <label for="loginDuration">This session</label>
+      <select id="loginDuration" disabled>
+        <option value="timed">Sign out after 10 minutes of inactivity</option>
+        <option value="unlimited">No idle timeout</option>
+      </select>
+      <p>Use no timeout only on a trusted device. Restarting the service or clearing cookies ends this sign-in.</p>
+    </div>
+    <div class="login-heading"><strong>Signed-in devices</strong><button id="refreshLogins" type="button">Refresh list</button></div>
+    <p id="loginStatus" role="status" data-no-i18n></p>
+    <div id="loginList" data-no-i18n></div>
+    <details id="recentLogins" hidden><summary>Recently ended sessions</summary><div id="loginHistory" data-no-i18n></div></details>
+  </details>
+  <details id="passwordSettings" class="account-disclosure"><summary>Change password</summary><form id="passwordForm"><label>Current password<input id="oldPassword" type="password" autocomplete="current-password" required></label><label>New password (12–256 characters)<input id="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Change password</button></form></details>
   <details id="keyVault" class="account-disclosure"><summary>API key vault</summary>
     <p class="key-support">Only OpenAI is supported.</p>
     <div id="accountKeyList" data-no-i18n></div>

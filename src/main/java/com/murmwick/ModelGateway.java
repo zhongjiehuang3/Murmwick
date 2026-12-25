@@ -173,8 +173,9 @@ final class ModelGateway {
                 || !"max".equals(prepared.body.path("reasoning").path("effort").asText()))
             throw new IllegalArgumentException("Invalid Live maximum delegation");
         Reply reply = transport.send(prepared.uri, prepared.headers, JSON.writeValueAsBytes(prepared.body));
-        checkStatus(prepared.provider, reply.status);
         JsonNode response = JSON.readTree(reply.body);
+        if (LiveRefusal.response(response)) return JSON.createObjectNode().put("declined", true);
+        checkStatus(prepared.provider, reply.status);
         String model = response == null ? "" : response.path("model").asText();
         if (response == null || !"completed".equals(response.path("status").asText())
                 || !"max".equals(response.path("reasoning").path("effort").asText())

@@ -21,6 +21,8 @@ class LiveDelegationTest {
         final AtomicInteger searches = new AtomicInteger();
         final AtomicBoolean ownerValid = new AtomicBoolean(true);
         final RealtimeBridge bridge;
+        final AtomicLong clock=new AtomicLong();
+        final AtomicInteger upstreamPings=new AtomicInteger(),downstreamPings=new AtomicInteger();
 
         Fixture(String chatMode) {
             this(chatMode, null);
@@ -71,6 +73,7 @@ class LiveDelegationTest {
                                     return CompletableFuture.completedFuture(null);
                                 }
 
+                                public void ping(){downstreamPings.incrementAndGet();}
                                 public void close() {}
                             },
                             (model, key, receive, closed, failed) -> {
@@ -82,6 +85,10 @@ class LiveDelegationTest {
                                                 return CompletableFuture.completedFuture(null);
                                             }
 
+                                            public CompletionStage<Void> ping(){
+                                                upstreamPings.incrementAndGet();
+                                                return CompletableFuture.completedFuture(null);
+                                            }
                                             public void close() {}
                                         });
                             },
@@ -90,7 +97,7 @@ class LiveDelegationTest {
                                 throw new AssertionError("Unexpected live backend call");
                             },
                             tasks::add,
-                            8000);
+                            8000,clock::get);
             ObjectNode request =
                     ModelGateway.JSON
                             .createObjectNode()
@@ -510,6 +517,63 @@ class LiveDelegationTest {
 
     private static ObjectNode event(String type) {
         return ModelGateway.JSON.createObjectNode().put("type", "response." + type);
+    }
+
+    @Test
+    void speechAndPongsKeepAnActiveCallAliveButPongsAloneCannotPayForSilenceForever(){
+        var fixture=new Fixture("medium");
+        var bridge=fixture.bridge;
+        for(int tick=1;tick<=240;tick++){
+            fixture.clock.addAndGet(10_000);
+            bridge.pong();
+            if(tick%6==0)bridge.receiveUpstream("{\"type\":\"session.input_transcript.delta\",\"delta\":\"hello\"}");
+            assertFalse(bridge.expired());
+        }
+        assertEquals(120,fixture.upstreamPings.get());
+        assertEquals(120,fixture.downstreamPings.get());
+        assertEquals(1,fixture.up.size());
+        for(int tick=1;tick<=180;tick++){
+            fixture.clock.addAndGet(10_000);
+            bridge.pong();bridge.expired();
+        }
+        assertTrue(fixture.down.toString().contains("murmwick.voice_idle"));
+        assertTrue(fixture.up.get(1).contains("session.close"));
+        bridge.close(false);
+    }
+
+    @Test
+    void hostedRefusalIsOneNoticeWithoutFallbackOrReplayAndTheNextTurnStillWorks(){
+        Fixture f=new Fixture("medium");
+        assertTrue(f.up.get(0).contains("British English"));
+        startHosted(f,"turn1");
+        hosted(f,"turn1",event("output_text.done").put("text","discard me"));
+        hosted(f,"turn1",event("refusal.done").put("refusal","private reason"));
+        hosted(f,"turn1",event("completed"));
+        assertEquals(1,f.down.stream().filter(s->s.contains("murmwick.turn_declined")).count());
+        assertFalse(f.down.toString().contains("private reason"));
+        assertFalse(f.down.toString().contains("discard me"));
+        assertEquals(1,f.up.size());
+        startHosted(f,"turn2");
+        hosted(f,"turn2",event("output_text.done").put("text","next answer"));
+        hosted(f,"turn2",event("completed"));
+        assertTrue(f.down.toString().contains("next answer"));
+        f.bridge.close(false);
+    }
+
+    @Test
+    void policyErrorKeepsAudioConnectedWithoutMaskingOtherErrors() throws Exception {
+        Fixture f=new Fixture("medium");
+        f.bridge.receiveUpstream("{\"type\":\"error\",\"error\":{\"code\":\"content_policy_violation\",\"message\":\"private\"}}");
+        f.bridge.receive("{\"type\":\"murmwick.ping\"}");
+        assertTrue(f.down.toString().contains("turn_declined"));
+        assertTrue(f.down.toString().contains("murmwick.pong"));
+        assertFalse(f.down.toString().contains("private"));
+        f.bridge.receiveUpstream("{\"type\":\"error\",\"error\":{\"code\":\"access_denied\"}}");
+        assertTrue(f.down.toString().contains("access_denied"));
+        assertTrue(LiveRefusal.response(ModelGateway.JSON.readTree("{\"incomplete_details\":{\"reason\":\"content_filter\"}}")));
+        assertTrue(LiveRefusal.response(ModelGateway.JSON.readTree("{\"output\":[{\"content\":[{\"type\":\"refusal\"}]}]}")));
+        assertFalse(LiveRefusal.response(ModelGateway.JSON.readTree("{\"error\":{\"code\":\"insufficient_quota\"}}")));
+        f.bridge.close(false);
     }
 
     @Test

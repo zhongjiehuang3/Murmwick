@@ -253,14 +253,22 @@ const LiveMedia = (() => {
     peer.onconnectionstatechange = () => {
       clearTimeout(disconnectTimer);
       if (!active()) return;
-      if (peer.connectionState === 'connected' && enabled) update();
+      if (peer.connectionState === 'connected' && enabled) {
+        if (status.textContent === t('网络暂时不稳定，正在恢复语音…')) status.textContent = '';
+        update();
+        resumeIfPaused();
+      }
       if (peer.connectionState === 'failed' || peer.connectionState === 'closed') lost();
       if (peer.connectionState === 'disconnected') {
-        stopVideo();
-        disconnectTimer = setTimeout(lost, 8000);
+        stopVideo('网络暂时不稳定，正在恢复语音…');
+        disconnectTimer = setTimeout(() => {
+          if (peer.connectionState === 'disconnected') lost();
+        }, 20000);
       }
     };
-    events.onclose = lost;
+    // Once started, media flows on the peer and the server sideband owns
+    // control and final receipts. A data-channel close alone need not kill audio.
+    events.onclose = () => { if (!ready) lost(); };
     events.onmessage = ({ data }) => {
       if (!active()) return;
       try {

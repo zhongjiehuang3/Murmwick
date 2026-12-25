@@ -1,6 +1,8 @@
 package com.murmwick;
 
 import org.junit.jupiter.api.Test;
+import jakarta.servlet.http.*;
+import static org.mockito.Mockito.*;
 import java.sql.*;
 import java.util.UUID;
 import java.util.concurrent.*;
@@ -38,6 +40,81 @@ class AccountIdleSessionsTest {
             q.executeUpdate();
         }
         c.commit();
+    }
+
+    @Test
+    void idleExemptionIsPerBoundLoginAndCannotUndoRevocation() throws Exception {
+        try(Connection c=db(id())){
+            String first=id(),second=id(),other=id();
+            AccountLogin one=new AccountLogin(first,1,GENERATION,"Mozilla Windows Chrome/100");
+            AccountLogin two=new AccountLogin(second,1,GENERATION,"User iPhone Safari/100");
+            AccountLogin foreign=new AccountLogin(other,2,GENERATION,"");
+            for(AccountLogin login:java.util.List.of(one,two,foreign)){
+                AccountIdleSessions.createOrRecover(c,login.nonce,login.user,GENERATION,true);
+                HttpSession session=mock(HttpSession.class);
+                when(session.getAttribute(AccountLogin.BINDING)).thenReturn(login);
+                login.valueBound(new HttpSessionBindingEvent(session,AccountLogin.BINDING));
+            }
+            c.commit();
+            try{
+                one.setUnlimited(true);
+                age(c,first,86_400_000);
+                age(c,second,601_000);
+                assertEquals(0,AccountIdleSessions.remaining(c,second,1,GENERATION));
+                assertEquals(0,AccountIdleSessions.remaining(c,first,2,GENERATION));
+                assertEquals(0,AccountIdleSessions.remaining(c,first,1,id()));
+                AccountIdleSessions.createOrRecover(c,id(),3,GENERATION,true);
+                c.commit();
+                assertEquals(Long.MAX_VALUE,AccountIdleSessions.remaining(c,first,1,GENERATION));
+                var view=one.list(c);
+                assertEquals(1,view.path("sessions").size());
+                assertEquals(one.id,view.path("current").asText());
+                assertFalse(view.toString().contains(first));
+                assertFalse(view.toString().contains(GENERATION));
+                assertNull(one.other(foreign.id));
+                assertNull(one.other(one.id));
+                assertSame(one,two.other(one.id));
+                assertEquals(Long.MAX_VALUE,AccountIdleSessions.touch(c,first,1,GENERATION,0));
+                c.commit();
+                one.setUnlimited(false);
+                assertTrue(AccountIdleSessions.remaining(c,first,1,GENERATION)>590000);
+                one.setUnlimited(true);
+                AccountIdleSessions.revoke(c,first,1,GENERATION);
+                c.commit();
+                assertEquals(0,AccountIdleSessions.touch(c,first,1,GENERATION,0));
+                assertEquals(0,AccountIdleSessions.createOrRecover(c,first,1,GENERATION,false));
+            }finally{
+                for(AccountLogin login:java.util.List.of(one,two,foreign))login.valueUnbound(null);
+            }
+            assertFalse(AccountLogin.unlimited(first,1,GENERATION));
+        }
+    }
+
+    @Test
+    void distributedSessionDescriptorCannotRegisterItselfAfterDeserialization()throws Exception{
+        var original=new AccountLogin(id(),1,GENERATION,"Safari/100");
+        var bytes=new java.io.ByteArrayOutputStream();
+        try(var out=new java.io.ObjectOutputStream(bytes)){out.writeObject(original);}
+        try(var in=new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()))){
+            AccountLogin restored=(AccountLogin)in.readObject();
+            HttpSession session=mock(HttpSession.class);
+            when(session.getAttribute(AccountLogin.MANAGED)).thenReturn(true);
+            when(session.getAttribute(AccountLogin.BINDING)).thenReturn(restored);
+            when(session.getAttribute(AccountIdleSessions.ATTRIBUTE)).thenReturn(restored.nonce);
+            when(session.getAttribute("murmwick.account.id")).thenReturn(1L);
+            when(session.getAttribute("murmwick.account.generation")).thenReturn(GENERATION);
+            restored.valueBound(new HttpSessionBindingEvent(session,AccountLogin.BINDING));
+            restored.sessionDidActivate(new HttpSessionEvent(session));
+            verify(session).setMaxInactiveInterval(600);
+            assertFalse(AccountLogin.bound(session));
+        }
+    }
+
+    @Test
+    void restoredSessionWithoutItsLiveBindingIsNotAuthenticated(){
+        HttpSession restored=mock(HttpSession.class);
+        when(restored.getAttribute(AccountLogin.MANAGED)).thenReturn(true);
+        assertFalse(AccountLogin.bound(restored));
     }
 
     @Test

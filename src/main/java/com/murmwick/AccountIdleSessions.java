@@ -2,6 +2,7 @@ package com.murmwick;
 
 import java.sql.*;
 import java.util.Objects;
+import java.util.Collections;
 
 /** Shared, non-revivable account-session activity state. Callers own the transaction. */
 final class AccountIdleSessions {
@@ -39,8 +40,10 @@ final class AccountIdleSessions {
             q.setString(1,nonce);try(ResultSet r=q.executeQuery()){return r.next()?new Row(r.getLong(1),r.getString(2),r.getLong(3),r.getInt(4)!=0):null;}
         }
     }
-    private static boolean live(Row row,long user,String generation,long now){
-        return row!=null&&!row.revoked&&row.user==user&&Objects.equals(row.generation,generation)&&row.activity<=now&&now-row.activity<IDLE_MILLIS;
+    private static long timeLeft(String nonce,Row row,long user,String generation,long now){
+        if(row==null||row.revoked||row.user!=user||!Objects.equals(row.generation,generation)||row.activity>now)return 0;
+        if(AccountLogin.unlimited(nonce,user,generation))return Long.MAX_VALUE;
+        return Math.max(0,IDLE_MILLIS-(now-row.activity));
     }
     private static void markExpired(Connection c,String nonce,Row row,long user,String generation,long now)throws SQLException {
         if(row==null||row.revoked||row.user!=user||!Objects.equals(row.generation,generation)||row.activity>now||now-row.activity<IDLE_MILLIS)return;
@@ -52,17 +55,27 @@ final class AccountIdleSessions {
     static long remaining(Connection c,String nonce,long user,String generation)throws SQLException {
         if(nonce==null||generation==null||user<1)return 0;
         transaction(c);long now=gate(c);Row value=row(c,nonce,true);
-        if(live(value,user,generation,now))return IDLE_MILLIS-(now-value.activity);
+        long left=timeLeft(nonce,value,user,generation,now);if(left>0)return left;
         markExpired(c,nonce,value,user,generation,now);return 0;
     }
     static long createOrRecover(Connection c,String nonce,long user,String generation,boolean firstAttempt)throws SQLException {
         transaction(c);FileStorage.operationId(nonce);if(user<1||generation==null||generation.length()!=36)throw new IllegalArgumentException("Invalid account identity");
         long now=gate(c);Row existing=row(c,nonce,true);
-        if(!firstAttempt){if(!live(existing,user,generation,now)){markExpired(c,nonce,existing,user,generation,now);return 0;}return IDLE_MILLIS-(now-existing.activity);}
+        if(!firstAttempt){
+            long left=timeLeft(nonce,existing,user,generation,now);
+            if(left==0)markExpired(c,nonce,existing,user,generation,now);
+            return left;
+        }
         if(existing!=null)throw new StorageFailure(409,"SESSION_OPERATION_CONFLICT","登录请求编号已用于其他会话。");
         // The total table is capped; a single bounded deletion prevents expired
         // rows from trapping accounts at the quota. Physical cost is admitted by caller.
-        try(PreparedStatement q=c.prepareStatement("DELETE FROM murmwick_account_idle_sessions WHERE revoked<>0 OR last_activity_millis<=?")){q.setLong(1,now-IDLE_MILLIS);q.executeUpdate();}
+        var keep=AccountLogin.exemptions();
+        String filter=keep.isEmpty()?"":" AND session_nonce NOT IN ("+String.join(",",Collections.nCopies(keep.size(),"?"))+")";
+        try(PreparedStatement q=c.prepareStatement("DELETE FROM murmwick_account_idle_sessions WHERE revoked<>0 OR (last_activity_millis<=?"+filter+")")){
+            q.setLong(1,now-IDLE_MILLIS);
+            for(int i=0;i<keep.size();i++)q.setString(i+2,keep.get(i));
+            q.executeUpdate();
+        }
         try(PreparedStatement q=c.prepareStatement("SELECT COUNT(*),SUM(CASE WHEN user_id=? AND user_generation=? THEN 1 ELSE 0 END) FROM murmwick_account_idle_sessions")){
             q.setLong(1,user);q.setString(2,generation);try(ResultSet r=q.executeQuery()){if(!r.next()||r.getLong(1)>=MAX_TOTAL||r.getLong(2)>=MAX_PER_USER)throw new StorageFailure(429,"SESSION_CAPACITY","登录会话数量已达上限，请稍后重试。");}
         }
@@ -73,12 +86,12 @@ final class AccountIdleSessions {
     }
     static long touch(Connection c,String nonce,long user,String generation,int ageMillis)throws SQLException {
         transaction(c);if(ageMillis<0||ageMillis>MAX_ACTIVITY_AGE_MILLIS)throw new IllegalArgumentException("Invalid activity age");
-        FileStorage.operationId(nonce);long now=gate(c);Row old=row(c,nonce,true);if(!live(old,user,generation,now)){markExpired(c,nonce,old,user,generation,now);return 0;}
+        FileStorage.operationId(nonce);long now=gate(c);Row old=row(c,nonce,true);long left=timeLeft(nonce,old,user,generation,now);if(left==0){markExpired(c,nonce,old,user,generation,now);return 0;}
         long activity=Math.max(old.activity,now-ageMillis);
         try(PreparedStatement q=c.prepareStatement("UPDATE murmwick_account_idle_sessions SET last_activity_millis=? WHERE session_nonce=? AND user_id=? AND user_generation=? AND revoked=0")){
             q.setLong(1,activity);q.setString(2,nonce);q.setLong(3,user);q.setString(4,generation);if(q.executeUpdate()!=1)throw ended();
         }
-        return IDLE_MILLIS-(now-activity);
+        return left==Long.MAX_VALUE?left:IDLE_MILLIS-(now-activity);
     }
     static void revoke(Connection c,String nonce,long user,String generation)throws SQLException {
         transaction(c);if(nonce==null||generation==null)return;FileStorage.operationId(nonce);gate(c);

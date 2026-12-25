@@ -218,8 +218,14 @@ final class AtomicHttp {
             for(Cookie cookie:cookies)target.addCookie(cookie);target.getOutputStream().write(bytes.toByteArray());
         }
     }
+    // Container side effects must follow a confirmed transaction, including
+    // changes to another browser's live session. Discard them on SQL retry.
+    static void afterCommit(HttpServletRequest request,Runnable action){
+        if(request instanceof DeferredRequest deferred)deferred.afterCommit=action;
+        else action.run();
+    }
     private static final class DeferredRequest extends HttpServletRequestWrapper {
-        private final byte[] bytes;private DeferredSession session;private boolean rotate;
+        private final byte[] bytes;private DeferredSession session;private boolean rotate;private Runnable afterCommit;
         DeferredRequest(HttpServletRequest request,byte[] bytes){super(request);this.bytes=bytes;}
         public ServletInputStream getInputStream()throws IOException {
             if(bytes==null)return super.getInputStream();ByteArrayInputStream input=new ByteArrayInputStream(bytes);
@@ -228,7 +234,7 @@ final class AtomicHttp {
         public BufferedReader getReader()throws IOException{return new BufferedReader(new InputStreamReader(getInputStream(),StandardCharsets.UTF_8));}
         public HttpSession getSession(boolean create){if(session!=null)return session;HttpSession actual=super.getSession(create);return actual==null?null:(session=new DeferredSession(actual));}
         public HttpSession getSession(){return getSession(true);}public String changeSessionId(){rotate=true;HttpSession value=getSession(false);if(value==null)throw new IllegalStateException("No session");return value.getId();}
-        void apply(){if(session!=null)session.apply();if(rotate)super.changeSessionId();}
+        void apply(){if(session!=null)session.apply();if(rotate)super.changeSessionId();if(afterCommit!=null)afterCommit.run();}
     }
     private static final class DeferredSession implements HttpSession {
         private final HttpSession target;private final Map<String,Object> changed=new HashMap<>();private final Set<String> removed=new HashSet<>();private Integer interval;private boolean invalid;
