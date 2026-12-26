@@ -107,8 +107,8 @@ class ParameterGatewayTest {
     }
 
     @Test
-    void claudeCurrentModelRejectsUnsupportedThinkingParameters() {
-        ObjectNode r = req("anthropic", "claude-fable-5-2", "chat");
+    void openAiRejectsUnsupportedThinkingParameters() {
+        ObjectNode r = req("openai", Catalog.CHAT, "chat");
         params(r).put("thinking", "disabled");
         assertThrows(ModelGateway.Problem.class, () -> Parameters.validate(r, model(r), "chat"));
     }

@@ -27,7 +27,7 @@ final class BatchGateway {
                 ObjectNode line=ModelGateway.JSON.createObjectNode().put("custom_id",String.format("task-%03d",i+1)).put("method","POST").put("url",endpoint);
                 ObjectNode body=line.putObject("body").put("model",id);
                 if(embeddings){body.put("input",input).put("encoding_format","float");Parameters.apply(body,params,m,"embeddings");}
-                else{if(params.has("response_format"))input="请以 JSON 格式回答。\n"+input;body.putArray("messages").addObject().put("role","user").put("content",input);if(!effort.isEmpty())body.put("reasoning_effort",effort);Parameters.chat(body,params,m,ModelGateway.PROVIDERS.get("openai"),false);}
+                else{if(params.has("response_format"))input="请以 JSON 格式回答。\n"+input;body.putArray("messages").addObject().put("role","user").put("content",input);if(!effort.isEmpty())body.put("reasoning_effort",effort);Parameters.chat(body,params,m,false);}
                 jsonl.append(ModelGateway.JSON.writeValueAsString(line)).append('\n');
             }
             MediaGateway.Multipart file=new MediaGateway.Multipart();file.field("purpose","batch");file.file("file","murmwick-batch.jsonl","application/jsonl",jsonl.toString().getBytes(StandardCharsets.UTF_8));

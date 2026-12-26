@@ -22,6 +22,8 @@ Murmwick's first preview combines a bilingual web workspace with a native deskto
 
 The web catalogue accepts the two listed OpenAI model IDs. The server rejects unsupported models, third-party gateways and custom endpoint URLs. Old chat records and existing files remain accessible.
 
+The web keyring accepts only OpenAI keys. Login and the operator migration import only legacy OpenAI entries. Search uses the OpenAI Responses API directly.
+
 Every current integration requires the user's own provider API key. Account access, regional availability, free credits and billing are controlled by the provider. A catalogue entry does not guarantee that every account can call it or that every model is covered.
 
 ## Getting started

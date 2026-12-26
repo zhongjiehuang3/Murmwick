@@ -57,7 +57,6 @@ final class Parameters {
             Iterator<Map.Entry<String,JsonNode>> it=values.path("logit_bias").fields();
             while(it.hasNext()){Map.Entry<String,JsonNode> e=it.next();if(!e.getKey().matches("[0-9]{1,10}")||!e.getValue().isNumber()||Math.abs(e.getValue().asDouble())>100)throw bad("Token 偏置需要 token ID 和 -100～100 的数值。");}
         }
-        if(values.has("thinking_budget")&&model.path("provider").asText().equals("anthropic")&&values.path("thinking_budget").asInt()>=values.path("max_tokens").asInt(4096))throw bad("思考预算必须小于最大输出 token；未设置输出上限时默认为 4096。");
         if(values.path("background").asText().equals("transparent")&&values.path("output_format").asText().equals("jpeg"))throw bad("透明背景不支持 JPEG，请选择 PNG 或 WebP。");
         if(task.equals("rerank")&&values.path("top_n").asInt() > request.path("documents").size())throw bad("返回文档数量不能超过输入文档数量。");
         if(values.has("size")&&(values.has("resolution")||values.has("aspect_ratio")))throw bad("精确像素尺寸与分辨率 / 比例请选择一种设置方式。");
@@ -81,14 +80,11 @@ final class Parameters {
             if(spec.path("fields").isArray()){for(JsonNode path:spec.path("fields"))put(body,path.asText(),value);}else put(body,spec.path("field").asText(key),value);
         }
     }
-    static void chat(ObjectNode body,JsonNode values,JsonNode model,ModelGateway.Provider provider,boolean responses){
-        boolean gemini=provider.protocol.equals("gemini"),claude=provider.protocol.equals("anthropic");
+    static void chat(ObjectNode body,JsonNode values,JsonNode model,boolean responses){
         for(JsonNode spec:model.path("settings").path("chat")){
             String key=spec.path("key").asText();if(!values.has(key))continue;JsonNode value=values.path(key);String path=spec.path("field").asText(key);
-            if(Arrays.asList("json_schema","response_format","image_detail","thinking","thinking_budget").contains(key))continue;
-            if(key.equals("max_tokens"))path=gemini?"generationConfig.maxOutputTokens":claude?"max_tokens":responses?"max_output_tokens":path;
-            if(key.equals("stop"))path=gemini?"generationConfig.stopSequences":claude?"stop_sequences":"stop";
-            if(gemini&&Arrays.asList("temperature","top_p","top_k","seed").contains(key))path="generationConfig."+Map.of("temperature","temperature","top_p","topP","top_k","topK","seed","seed").get(key);
+            if(Arrays.asList("json_schema","response_format","image_detail").contains(key))continue;
+            if(key.equals("max_tokens")&&responses)path="max_output_tokens";
             if(key.equals("verbosity")&&responses)path="text.verbosity";
             if(key.equals("prediction")){put(body,"prediction.type",new TextNode("content"));path="prediction.content";}
             put(body,path,value);
@@ -96,15 +92,11 @@ final class Parameters {
         if(values.has("response_format")){
             String format=values.path("response_format").asText();ObjectNode spec=ModelGateway.JSON.createObjectNode().put("type",format);
             if(format.equals("json_schema")){
-                if(claude||gemini)spec.set("schema",values.path("json_schema"));
-                else if(responses){spec.put("name","murmwick_result").put("strict",true).set("schema",values.path("json_schema"));}
+                if(responses){spec.put("name","murmwick_result").put("strict",true).set("schema",values.path("json_schema"));}
                 else spec.putObject("json_schema").put("name","murmwick_result").put("strict",true).set("schema",values.path("json_schema"));
             }
-            if(gemini){put(body,"generationConfig.responseMimeType",new TextNode("application/json"));if(values.has("json_schema"))put(body,"generationConfig.responseJsonSchema",values.path("json_schema"));}
-            else put(body,claude?"output_config.format":responses?"text.format":"response_format",spec);
+            put(body,responses?"text.format":"response_format",spec);
         }
-        if(values.has("thinking"))body.putObject("thinking").put("type",values.path("thinking").asText());
-        if(values.has("thinking_budget"))put(body,gemini?"generationConfig.thinkingConfig.thinkingBudget":"thinking.budget_tokens",values.path("thinking_budget"));
         if(responses&&values.has("top_logprobs"))body.putArray("include").add("message.output_text.logprobs");
     }
     static void put(ObjectNode target,String path,JsonNode value){

@@ -21,37 +21,17 @@ class ConnectionCheckTest {
 
     @Test
     void usesOnlyOfficialModelListsAndProviderAuthentication() throws Exception {
-        for (String provider : List.of("openai")) {
-            ObjectNode r = req(provider).put("baseUrl", "https://example.invalid");
-            ConnectionCheck check =
-                    new ConnectionCheck(
-                            (uri, headers) -> {
-                                assertEquals(
-                                        ModelGateway.PROVIDERS.get(provider).base + "/models",
-                                        uri.toString());
-                                assertFalse(uri.toString().contains("fixture-key"));
-                                assertDoesNotThrow(() -> ApiRoutes.requireOfficial(uri));
-                                String name =
-                                        provider.equals("gemini")
-                                                ? "x-goog-api-key"
-                                                : provider.equals("anthropic")
-                                                        ? "x-api-key"
-                                                        : "Authorization";
-                                assertEquals(
-                                        name.equals("Authorization")
-                                                ? "Bearer fixture-key"
-                                                : "fixture-key",
-                                        headers.get(name));
-                                if (provider.equals("anthropic"))
-                                    assertEquals("2023-06-01", headers.get("anthropic-version"));
-                                return reply(
-                                        200,
-                                        provider.equals("gemini")
-                                                ? "{\"models\":[]}"
-                                                : "{\"data\":[]}");
-                            });
-            assertEquals("verified", check.run(r).path("status").asText());
-        }
+        ObjectNode r = req("openai").put("baseUrl", "https://example.invalid");
+        ConnectionCheck check =
+                new ConnectionCheck(
+                        (uri, headers) -> {
+                            assertEquals("https://api.openai.com/v1/models", uri.toString());
+                            assertDoesNotThrow(() -> ApiRoutes.requireOfficial(uri));
+                            assertEquals(Map.of("Accept", "application/json",
+                                    "Authorization", "Bearer fixture-key"), headers);
+                            return reply(200, "{\"data\":[]}");
+                        });
+        assertEquals("verified", check.run(r).path("status").asText());
     }
 
     @Test
@@ -64,7 +44,7 @@ class ConnectionCheckTest {
                             return reply(200, "{\"data\":[]}");
                         });
         assertThrows(ModelGateway.Problem.class, () -> check.run(req("qwen")));
-        for (String p : List.of("openrouter", "custom", ""))
+        for (String p : List.of("anthropic", "deepseek", "openrouter", "custom", ""))
             assertThrows(ModelGateway.Problem.class, () -> check.run(req(p)));
         for (String key : List.of("", "two words", "a\r\nb", "密钥", "x".repeat(4097)))
             assertThrows(

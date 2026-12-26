@@ -9,7 +9,6 @@ import jakarta.servlet.http.*;
 public final class ApiServlet extends HttpServlet {
     private final ModelGateway gateway = new ModelGateway();
     private final ChatStream streams;
-    private final SearchGateway search = new SearchGateway();
     private static final Semaphore MEDIA_READS=new Semaphore(1);
     private final MediaGateway media = new MediaGateway();
     private final BatchGateway batches = new BatchGateway();
@@ -162,30 +161,23 @@ public final class ApiServlet extends HttpServlet {
             if(model.path("batch").asBoolean())throw new ModelGateway.Problem(400,"请通过批处理面板提交此模型。");
             if(Catalog.contains(model.path("categories"),"realtime"))throw new ModelGateway.Problem(400,"请通过实时语音面板连接此模型。");
             String task=request.path("task").asText("chat");if(!Catalog.contains(model.path("categories"),task))throw new ModelGateway.Problem(400,"模型不支持所选任务。");
-            if(task.equals("chat")&&request.path("provider").asText().equals("moonshot")&&KimiContext.supportsModel(request.path("model").asText())){
-                com.fasterxml.jackson.databind.node.ObjectNode verified=(com.fasterxml.jackson.databind.node.ObjectNode)request.deepCopy();
-                KimiContext.hydrate(verified,owner.identity(),KimiContext.configuredKey());request=verified;
-            }
             if(task.equals("chat")&&request.path("stream").asBoolean()){
                 try(var stop=ChatStreamStop.register(req.getSession(false),request,ticket.operation)){
-                    var retrieved=search.enrich((com.fasterxml.jackson.databind.node.ObjectNode)request);
                     var materialized=MemoryPrompt.materialize((com.fasterxml.jackson.databind.node.ObjectNode)request);
-                    relayStream(res,ModelGateway.prepare(materialized,true),retrieved,operations,owner,ticket,readGate,stop);
+                    relayStream(res,ModelGateway.prepare(materialized,true),operations,owner,ticket,readGate,stop);
                 }
                 return;
             }
-            SearchGateway.Result retrieved=task.equals("chat")?search.enrich((com.fasterxml.jackson.databind.node.ObjectNode)request):null;
             if(task.equals("chat"))request=MemoryPrompt.materialize((com.fasterxml.jackson.databind.node.ObjectNode)request);
-            result=task.equals("chat")?gateway.chat(request):media.run(request);if(task.equals("image"))GeneratedImages.save(req,request,result);enrich(result,retrieved);
-            if(result.has("providerReasoning"))KimiContext.protectConfiguredResult(result,owner.identity());
+            result=task.equals("chat")?gateway.chat(request):media.run(request);if(task.equals("image"))GeneratedImages.save(req,request,result);
         }
         ProviderOperations.Receipt completed=ticket.complete(status,result);if(!readGate.refresh()){denyResultRead(res,ticket.operation,readGate.denial());return;}ProviderOperations.Receipt authorized=operations.status(owner,ticket.operation);providerHeaders(res,authorized);
         send(res,status,authorized.result());
     }
-    void relayStream(HttpServletResponse res,ModelGateway.Prepared prepared,SearchGateway.Result retrieved,ProviderOperations operations,ProviderOperations.Owner owner,ProviderOperations.Ticket ticket,ResultReadGate readGate)throws Exception {
-        relayStream(res,prepared,retrieved,operations,owner,ticket,readGate,null);
+    void relayStream(HttpServletResponse res,ModelGateway.Prepared prepared,ProviderOperations operations,ProviderOperations.Owner owner,ProviderOperations.Ticket ticket,ResultReadGate readGate)throws Exception {
+        relayStream(res,prepared,operations,owner,ticket,readGate,null);
     }
-    void relayStream(HttpServletResponse res,ModelGateway.Prepared prepared,SearchGateway.Result retrieved,ProviderOperations operations,ProviderOperations.Owner owner,ProviderOperations.Ticket ticket,ResultReadGate readGate,ChatStreamStop stop)throws Exception {
+    void relayStream(HttpServletResponse res,ModelGateway.Prepared prepared,ProviderOperations operations,ProviderOperations.Owner owner,ProviderOperations.Ticket ticket,ResultReadGate readGate,ChatStreamStop stop)throws Exception {
         StringBuilder text=new StringBuilder(),summary=new StringBuilder();var completed=ModelGateway.JSON.createObjectNode();boolean[] detached={false},notified={false};
         try{
           if(stop!=null)stop.check();
@@ -199,8 +191,7 @@ public final class ApiServlet extends HttpServlet {
           },stop);
         }catch(IOException failed){if(stop==null||!stop.requested())throw failed;}
         if(stop!=null&&stop.finish())completed.removeAll().put("stopped",true);
-        completed.put("text",text.toString());if(!summary.isEmpty())completed.put("reasoningSummary",summary.toString());enrich(completed,retrieved);
-        if(completed.has("providerReasoning"))KimiContext.protectConfiguredResult(completed,owner.identity());
+        completed.put("text",text.toString());if(!summary.isEmpty())completed.put("reasoningSummary",summary.toString());
         ticket.complete(200,completed);if(detached[0])return;if(!readGate.refresh()){if(!notified[0])denyResultRead(res,ticket.operation,readGate.denial());return;}
         ProviderOperations.Receipt durable=operations.status(owner,ticket.operation);providerHeaders(res,durable);var done=durable.result().deepCopy();done.remove(java.util.List.of("text","reasoningSummary"));done.put("durability",durable.durability());event(res,"done",done);
     }
@@ -254,7 +245,6 @@ public final class ApiServlet extends HttpServlet {
             res.getOutputStream().write(bytes);
         }finally{MEDIA_READS.release();}
     }
-    private static void enrich(com.fasterxml.jackson.databind.node.ObjectNode result,SearchGateway.Result retrieved){if(retrieved!=null){var details=result.with("details");details.put("webSearchUsed",true);details.set("webCitations",retrieved.citations);}}
     private void providerStatus(HttpServletResponse res,ProviderOperations.Receipt receipt)throws IOException {
         providerHeaders(res,receipt);var body=ModelGateway.JSON.createObjectNode().put("operationId",receipt.operationId()).put("operationState",receipt.state()).put("durability",receipt.durability());
         if(receipt.httpStatus()!=0)body.put("httpStatus",receipt.httpStatus());if(receipt.result()!=null)body.set("result",receipt.result());send(res,200,body);

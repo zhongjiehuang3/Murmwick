@@ -67,7 +67,6 @@ async function collectParameters(){
     }
     if(values.background==='transparent'&&values.output_format==='jpeg')throw new Error(t("透明背景请选择 PNG 或 WebP。"));
     if(values.size&&(values.resolution||values.aspect_ratio))throw new Error(t("精确尺寸与分辨率 / 比例请选择一种设置方式。"));
-    if(selectedModel()?.provider==='anthropic'&&values.thinking_budget>=(values.max_tokens||4096))throw new Error(t("思考预算必须小于最大输出 token；默认输出上限为 4096。"));
     $('parameterError').textContent='';return values;
   }catch(error){$('parameterError').textContent=error.message;if(!$('parameterDialog').open)$('parameterDialog').showModal();throw error;}
 }

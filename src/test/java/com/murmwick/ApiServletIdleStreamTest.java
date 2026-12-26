@@ -93,7 +93,6 @@ class ApiServletIdleStreamTest {
                                     result.response,
                                     ModelGateway.prepare(
                                             new ModelGatewayTest().request("openai"), true),
-                                    null,
                                     h.operations,
                                     h.owner,
                                     ticket,
@@ -195,7 +194,6 @@ class ApiServletIdleStreamTest {
                 servlet.relayStream(
                         res.response,
                         ModelGateway.prepare(new ModelGatewayTest().request("openai"), true),
-                        null,
                         h.operations,
                         h.owner,
                         ticket,
@@ -253,7 +251,6 @@ class ApiServletIdleStreamTest {
                                 res,
                                 ModelGateway.prepare(
                                         new ModelGatewayTest().request("openai"), true),
-                                null,
                                 h.operations,
                                 h.owner,
                                 ticket,

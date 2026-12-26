@@ -52,7 +52,7 @@ final class ApiRoutes {
         for(JsonNode provider:data.path("providers")){
             ObjectNode p=(ObjectNode)provider;String id=p.path("id").asText();
             if(LINKS.path(id).isObject())p.setAll((ObjectNode)LINKS.path(id));
-            if(ModelGateway.PROVIDERS.containsKey(id)){p.put("baseUrl",ModelGateway.PROVIDERS.get(id).base);if(!id.equals("qwen"))p.put("checkUrl",models(ModelGateway.PROVIDERS.get(id)));}
+            if(ModelGateway.PROVIDERS.containsKey(id)){p.put("baseUrl",ModelGateway.PROVIDERS.get(id).base);p.put("checkUrl",models(ModelGateway.PROVIDERS.get(id)));}
         }
         for(JsonNode entry:data.path("models")){
             ObjectNode m=(ObjectNode)entry;String provider=m.path("provider").asText(),id=m.path("id").asText();

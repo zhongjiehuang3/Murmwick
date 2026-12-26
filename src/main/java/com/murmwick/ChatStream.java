@@ -10,7 +10,7 @@ import java.time.Duration;
 import java.util.concurrent.*;
 import javax.net.ssl.HttpsURLConnection;
 
-/** Bounded upstream SSE parsing. Kimi continuation is returned only in the final structured result. */
+/** Bounded upstream SSE parsing. */
 final class ChatStream {
     interface Sink { void emit(String event,ObjectNode data)throws IOException; }
     interface ResponseHandler { void accept(int status,String type,InputStream input)throws IOException; }
@@ -54,10 +54,6 @@ final class ChatStream {
             if(state.characters==0 && !state.outputLimited)throw bad("服务商未返回文本，可能触发内容过滤或模型不支持文本对话。");
             ObjectNode result=ModelGateway.JSON.createObjectNode().put("provider",p.provider.id).put("model",p.model);
             if(state.outputLimited)result.put("outputLimited",true);
-            if(p.provider.id.equals("moonshot")&&KimiContext.supportsModel(p.model)) {
-                if(state.contextUnavailable || state.providerReasoning.isEmpty() || state.providerReasoning.toString().isBlank())result.put("continuationUnavailable",true);
-                else result.putObject("providerReasoning").put("provider","moonshot").put("model",p.model).put("content",state.providerReasoning.toString());
-            }
             if(!state.usage.isEmpty())result.set("usage",state.usage);
             if(!state.details.isEmpty())result.set("details",state.details);
             if(!state.warning.isEmpty())result.put("warning",state.warning);
@@ -70,8 +66,7 @@ final class ChatStream {
     static final class State {
         final ModelGateway.Prepared p;final Sink sink;final long started=System.nanoTime();long lastSent=started;
         final ObjectNode usage=ModelGateway.JSON.createObjectNode(),details=ModelGateway.JSON.createObjectNode();
-        int characters,summaryCharacters;boolean done,finished,contextUnavailable,outputLimited;String warning="";
-        final StringBuilder providerReasoning=new StringBuilder();
+        int characters,summaryCharacters;boolean done,finished,outputLimited;String warning="";
         State(ModelGateway.Prepared p,Sink sink){this.p=p;this.sink=sink;}
         void text(String value)throws IOException{
             if(value.isEmpty())return;characters+=value.length();if(characters>1000000)throw bad("回复过长，已结束连接。");
@@ -110,27 +105,8 @@ final class ChatStream {
                     }
                     done=true;
                 }
-            }else if(p.provider.protocol.equals("anthropic")){
-                if(type.equals("content_block_start")&&e.path("content_block").path("type").asText().equals("server_tool_use")&&e.path("content_block").path("name").asText().equals("web_search"))details.put("webSearchUsed",true);
-                if(type.equals("content_block_delta")&&e.path("delta").path("type").asText().equals("citations_delta")){JsonNode citation=e.path("delta").path("citation");if(citation.path("type").asText().equals("web_search_result_location"))details.withArray("webCitations").addObject().put("url",citation.path("url").asText()).put("title",citation.path("title").asText()).put("end_index",-1);}
-                if(type.equals("content_block_start")&&e.path("content_block").path("type").asText().equals("text"))text(e.path("content_block").path("text").asText());
-                if(type.equals("content_block_delta")&&e.path("delta").path("type").asText().equals("text_delta"))text(e.path("delta").path("text").asText());
-                if(type.equals("message_start")&&e.path("message").path("usage").isObject())usage.setAll((ObjectNode)e.path("message").path("usage"));
-                if(type.equals("message_delta"))finish(e.path("delta").path("stop_reason").asText());
-                if(type.equals("message_stop"))done=true;
-            }else if(p.provider.protocol.equals("gemini")){
-                JsonNode candidate=e.path("candidates").path(0);
-                SearchMetadata.gemini(candidate.path("groundingMetadata"),details);
-                for(JsonNode part:candidate.path("content").path("parts"))if(!part.path("thought").asBoolean())text(part.path("text").asText());
-                finish(candidate.path("finishReason").asText());
-                if(e.path("usageMetadata").isObject())usage.setAll((ObjectNode)e.path("usageMetadata"));
             }else{
                 JsonNode choice=e.path("choices").path(0),content=choice.path("delta").path("content");
-                JsonNode reason=choice.path("delta").path("reasoning_content");
-                if(p.provider.id.equals("moonshot")&&KimiContext.supportsModel(p.model)&&!reason.isMissingNode()&&!reason.isNull()) {
-                    if(!reason.isTextual() || providerReasoning.length()+reason.asText().length()>100000){contextUnavailable=true;providerReasoning.setLength(0);}
-                    else if(!contextUnavailable)providerReasoning.append(reason.asText());
-                }
                 if(content.isTextual())text(content.asText());else if(content.isArray())for(JsonNode part:content)text(part.path("text").asText());
                 text(choice.path("delta").path("refusal").asText());finish(choice.path("finish_reason").asText(""));
                 if(choice.path("logprobs").path("content").isArray()&&(p.parameters.has("logprobs")||p.parameters.has("top_logprobs")))details.withArray("logprobs").addAll((ArrayNode)choice.path("logprobs").path("content"));

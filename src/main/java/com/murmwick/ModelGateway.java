@@ -123,7 +123,7 @@ final class ModelGateway {
         ObjectNode reasoning=body.putObject("reasoning").put("summary","auto");
         if (!effort.isEmpty()) reasoning.put("effort", effort);
         boolean responses = true;
-        Parameters.chat(body,parameters,modelInfo,p,responses);
+        Parameters.chat(body,parameters,modelInfo,responses);
         if(responses)body.put("store",false);
         if(stream)body.put("stream",true);
         return new Prepared(p,model,URI.create(ApiRoutes.chat(p,model,stream)),headers,body,parameters,responses);
@@ -210,14 +210,7 @@ final class ModelGateway {
         if (response == null || !response.isObject()) throw new Problem(502, "服务商返回了无法识别的响应。");
         StringBuilder answer = new StringBuilder();
         JsonNode usage;
-        if (p.protocol.equals("gemini")) {
-            for (JsonNode part : response.path("candidates").path(0).path("content").path("parts"))
-                if (!part.path("thought").asBoolean(false)) answer.append(part.path("text").asText(""));
-            usage = response.path("usageMetadata");
-        } else if (p.protocol.equals("anthropic")) {
-            for (JsonNode part : response.path("content")) if (part.path("type").asText().equals("text")) answer.append(part.path("text").asText(""));
-            usage = response.path("usage");
-        } else if (responses) {
+        if (responses) {
             for (JsonNode entry : response.path("output")) for (JsonNode part : entry.path("content")) if (part.path("type").asText().equals("output_text")) answer.append(part.path("text").asText(""));
             usage = response.path("usage");
         } else {
@@ -230,21 +223,14 @@ final class ModelGateway {
         if (answer.toString().isBlank() && !outputLimited) throw new Problem(502, "服务商未返回文本，可能触发内容过滤或该模型不支持文本对话。");
         ObjectNode out = JSON.createObjectNode().put("text", answer.toString()).put("provider", p.id).put("model", model);
         if (outputLimited) out.put("outputLimited", true).put("warning", OUTPUT_LIMIT_WARNING);
-        if (p.id.equals("moonshot") && KimiContext.supportsModel(model)) {
-            JsonNode reason=response.path("choices").path(0).path("message").path("reasoning_content");
-            if (!reason.isTextual() || reason.asText().isBlank() || reason.asText().length()>100000) out.put("continuationUnavailable",true);
-            else out.putObject("providerReasoning").put("provider","moonshot").put("model",model).put("content",reason.asText());
-        }
         if (usage.isObject()) out.set("usage", usage);
         ObjectNode details=out.putObject("details");
         if(parameters.has("logprobs")||parameters.has("top_logprobs")){
             if(responses){ArrayNode logs=details.putArray("logprobs");for(JsonNode v:response.path("output"))for(JsonNode c:v.path("content"))if(c.has("logprobs"))logs.add(c.path("logprobs"));}
             else if(response.path("choices").path(0).has("logprobs"))details.set("logprobs",response.path("choices").path(0).path("logprobs"));
         }
-        if(p.protocol.equals("gemini"))SearchMetadata.gemini(response.path("candidates").path(0).path("groundingMetadata"),details);
         if(response.has("citations"))details.set("citations",response.path("citations"));
         if(responses)for(JsonNode entry:response.path("output"))SearchMetadata.responses(entry,details);
-        if(p.protocol.equals("anthropic"))for(JsonNode part:response.path("content")){if(part.path("type").asText().equals("server_tool_use")&&part.path("name").asText().equals("web_search"))details.put("webSearchUsed",true);for(JsonNode citation:part.path("citations"))if(citation.path("type").asText().equals("web_search_result_location"))details.withArray("webCitations").addObject().put("url",citation.path("url").asText()).put("title",citation.path("title").asText()).put("end_index",-1);}
         if(responses) for(JsonNode entry:response.path("output")) for(JsonNode part:entry.path("content"))
             for(JsonNode citation:part.path("annotations")) if(citation.path("type").asText().equals("url_citation")) details.withArray("webCitations").add(citation);
         return out;
