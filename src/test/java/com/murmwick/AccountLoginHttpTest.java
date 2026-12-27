@@ -58,6 +58,8 @@ class AccountLoginHttpTest {
         when(req.getMethod()).thenReturn(get?"GET":"POST");
         when(req.getServletPath()).thenReturn("/api/account");
         when(req.getSession(anyBoolean())).thenReturn(browser.session);
+        if(browser.cookie!=null&&browser.cookie.getMaxAge()!=0)
+            when(req.getCookies()).thenReturn(new Cookie[]{new Cookie(browser.cookie.getName(),browser.cookie.getValue())});
         if(get)when(req.getParameter(action)).thenReturn("1");
         else{
             when(req.getHeader("Origin")).thenReturn("https://murmwick.zhongjiehuang.com");
@@ -126,6 +128,36 @@ class AccountLoginHttpTest {
     }
 
     @Test
+    void renewalRequiresTheExactTicketAndAnActiveBinding()throws Exception{
+        try(var f=new AtomicTransactionsTest.Fixture();var b=new Browser()){
+            f.p.setProperty("vault.key",Base64.getEncoder().encodeToString(new byte[32]));
+            var source=new AccountLogin(UUID.randomUUID().toString(),1L,f.generation,"Chrome");
+            var issued=TrustedLogin.issue(f.p,source,f.accountHash);
+            var another=TrustedLogin.issue(f.p,source,f.accountHash);
+            var req=mock(HttpServletRequest.class);
+            var res=mock(HttpServletResponse.class);
+            when(req.getSession(true)).thenReturn(b.session);
+            TrustedLogin.bind(req,TrustedLogin.decode(f.p,issued.cookie().getValue()),
+                new TrustedLogin.Identity("user@example.test",f.accountHash));
+            when(req.getCookies()).thenReturn(null,new Cookie[]{another.cookie()},
+                new Cookie[]{issued.cookie(),another.cookie()},new Cookie[]{issued.cookie()});
+            for(int i=0;i<3;i++)TrustedLogin.renew(f.p,req,res,b.session);
+            verify(res,never()).addCookie(any());
+            TrustedLogin.renew(f.p,req,res,b.session);
+            assertTrue(b.login().renewCookieAfter>System.currentTimeMillis());
+            TrustedLogin.renew(f.p,req,res,b.session);
+            verify(res,times(1)).addCookie(any());
+            b.login().renewCookieAfter=System.currentTimeMillis()-1;
+            TrustedLogin.renew(f.p,req,res,b.session);
+            verify(res,times(2)).addCookie(any());
+            b.login().renewCookieAfter=0;
+            b.login().valueUnbound(null);
+            TrustedLogin.renew(f.p,req,res,b.session);
+            verify(res,times(2)).addCookie(any());
+        }
+    }
+
+    @Test
     void settingsArePerLoginAndRemoteLogoutIsConfirmedBeforeInvalidatingTheBrowser()throws Exception{
         Path file=Files.createTempFile("murmwick-session-test-",".properties");
         String previous=System.getProperty("murmwick.account.config");
@@ -150,7 +182,8 @@ class AccountLoginHttpTest {
                 assertTrue(b.cookie.isHttpOnly()&&b.cookie.getSecure());
                 assertEquals("Lax",b.cookie.getAttribute("SameSite"));
                 assertEquals("/",b.cookie.getPath());
-                assertEquals(-1,b.cookie.getMaxAge());
+                assertNull(b.cookie.getDomain());
+                assertEquals(400*24*60*60,b.cookie.getMaxAge());
                 assertEquals(TrustedLogin.COOKIE,b.cookie.getName());
                 var ticket=TrustedLogin.decode(f.p,b.cookie.getValue());
                 assertNotNull(ticket);
@@ -176,8 +209,16 @@ class AccountLoginHttpTest {
                 }
                 verify(restore).changeSessionId();
                 assertEquals(trustedId,b.login().id);
+                // Previous versions sent this same ticket without Max-Age.
+                String proof=b.cookie.getValue();
+                b.cookie=new Cookie(TrustedLogin.COOKIE,proof);
+                assertEquals(-1,b.cookie.getMaxAge());
                 assertTrue(request(f,b,"sessionStatus","",200).get("unlimited").asBoolean());
+                assertEquals(proof,b.cookie.getValue());
+                assertEquals(400*24*60*60,b.cookie.getMaxAge());
+                assertTrue(b.cookie.isHttpOnly()&&b.cookie.getSecure());
                 assertFalse(request(f,a,"sessionStatus","",200).get("unlimited").asBoolean());
+                assertNull(a.cookie);
                 request(f,b,"sessionTimeout","false",200);
                 verify(b.session).setMaxInactiveInterval(600);
                 assertEquals(0,b.cookie.getMaxAge());

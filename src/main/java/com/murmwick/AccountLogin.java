@@ -23,6 +23,7 @@ final class AccountLogin implements HttpSessionBindingListener, HttpSessionActiv
     final String nonce,generation,device;
     final long user,started;
     private transient volatile HttpSession session;
+    transient volatile long renewCookieAfter;
     final boolean unlimited;
 
     AccountLogin(String nonce,long user,String generation,String agent){

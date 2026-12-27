@@ -124,7 +124,9 @@ public final class AccountServlet extends HttpServlet {
     protected void doGet(HttpServletRequest req,HttpServletResponse res)throws IOException {
         if(req.getParameter("sessionStatus")!=null){
             try{Properties p=config();HttpSession s=req.getSession(false);if(!idleEnabled(p)){fail(res,404,"此查询当前不可用。");return;}
-                respond(res,200,sessionStatus(s,idleRemaining(p,s)));
+                long remaining=idleRemaining(p,s);
+                if(remaining==Long.MAX_VALUE)TrustedLogin.renew(p,req,res,s);
+                respond(res,200,sessionStatus(s,remaining));
             }catch(StorageFailure e){respond(res,e.status,ModelGateway.JSON.createObjectNode().put("code",e.code).put("error",e.getMessage()));}
             catch(Exception e){unavailable(res);}return;
         }
@@ -164,6 +166,7 @@ public final class AccountServlet extends HttpServlet {
                     // This bundle is meaningful only inside the existing certified request scope.
                     Connection borrowed=AtomicDatabase.borrowed(p);if(borrowed==null)throw StorageFailure.unavailable();
                     out.set("workspaceBootstrap",ConversationPages.load(c,id,(String)session.getAttribute("murmwick.account.generation"),ModelGateway.JSON.createObjectNode().put("paginationProtocol",1).put("offset",0)));
+                    if(idleEnabled(p))TrustedLogin.renew(p,req,res,session);
                 }
             }respond(res,200,out);
         }catch(Exception e){getServletContext().log("Murmwick account backend failure: "+e.getClass().getSimpleName()+(e instanceof SQLException?" SQLState="+((SQLException)e).getSQLState():""));unavailable(res);}
@@ -190,6 +193,7 @@ public final class AccountServlet extends HttpServlet {
                 JsonNode age=body.path("activityAgeMs");if(!age.isIntegralNumber()||!age.canConvertToInt()||age.intValue()<0||age.intValue()>AccountIdleSessions.MAX_ACTIVITY_AGE_MILLIS){fail(res,400,"活动时间无效。");return;}
                 String nonce=(String)session.getAttribute(AccountIdleSessions.ATTRIBUTE),generation=(String)session.getAttribute("murmwick.account.generation");long user=(Long)session.getAttribute(USER);
                 long remaining=nonce==null?0:idleTransaction(p,c->AccountIdleSessions.touch(c,nonce,user,generation,age.intValue()));
+                if(remaining==Long.MAX_VALUE)TrustedLogin.renew(p,req,res,session);
                 respond(res,200,sessionStatus(session,remaining));return;
             }
             if(action.equals("loginStatus")){
