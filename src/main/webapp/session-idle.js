@@ -132,11 +132,10 @@ if(typeof document!=='undefined')(()=>{
     const row=document.createElement('div'),info=document.createElement('div'),title=document.createElement('strong');
     row.className='login-row';
     const current=item.id===data.current;
-    title.textContent=item.device+(current?' · '+t('当前设备'):'');
+    title.textContent=(item.device||t('已信任的浏览器'))+(current?' · '+t('当前设备'):'');
     info.append(title);
     const detail=document.createElement('small');
-    detail.textContent=t('登录于 {0}',date(item.started));
-    info.append(detail);
+    if(item.started){detail.textContent=t('登录于 {0}',date(item.started));info.append(detail);}
     const mode=document.createElement('small');
     mode.textContent=ended?t('结束于 {0}',date(item.ended)):t(item.unlimited?'不限时':'闲置 10 分钟后退出');
     info.append(mode);

@@ -110,6 +110,17 @@ public final class AccountServlet extends HttpServlet {
             .put("remainingMs",Math.min(remaining,AccountIdleSessions.IDLE_MILLIS));
         return out;
     }
+    private static void setTimeoutMode(Properties p,HttpServletRequest req,HttpServletResponse res,
+                                       HttpSession session,AccountLogin login,boolean unlimited,byte[] hash)throws Exception{
+        TrustedLogin.Issued issued=unlimited?TrustedLogin.issue(p,login,hash):null;
+        String key=unlimited?issued.key():UUID.randomUUID().toString();
+        idleTransaction(p,c->{AccountIdleSessions.rotate(c,login,key);return null;});
+        // AtomicHttp publishes the new binding and cookie only after commit.
+        session.setAttribute(AccountIdleSessions.ATTRIBUTE,key);
+        session.setAttribute(AccountLogin.BINDING,new AccountLogin(key,login.user,login.generation,req.getHeader("User-Agent"),login.started));
+        session.setMaxInactiveInterval(unlimited?-1:SESSION_SECONDS);
+        if(unlimited)res.addCookie(issued.cookie());else TrustedLogin.clear(res);
+    }
     protected void doGet(HttpServletRequest req,HttpServletResponse res)throws IOException {
         if(req.getParameter("sessionStatus")!=null){
             try{Properties p=config();HttpSession s=req.getSession(false);if(!idleEnabled(p)){fail(res,404,"此查询当前不可用。");return;}
@@ -167,6 +178,7 @@ public final class AccountServlet extends HttpServlet {
         if(action.equals("logout")){if(session!=null&&session.getAttribute(USER)!=null&&!Objects.equals(session.getAttribute(EMAIL),body.path("expectedEmail").asText())){fail(res,409,"账户已在另一个标签页更改，请刷新后重试。");return;}
             try{Properties p=config();if(idleEnabled(p)&&session!=null&&session.getAttribute(USER) instanceof Long user){String nonce=(String)session.getAttribute(AccountIdleSessions.ATTRIBUTE),generation=(String)session.getAttribute("murmwick.account.generation");idleTransaction(p,c->{AccountIdleSessions.revoke(c,nonce,user,generation);return null;});}}
             catch(StorageFailure e){respond(res,e.status,ModelGateway.JSON.createObjectNode().put("code",e.code).put("error",e.getMessage()));return;}catch(Exception e){unavailable(res);return;}
+            TrustedLogin.clear(res);
             if(session!=null){session.removeAttribute(USER);session.removeAttribute(EMAIL);session.removeAttribute(AccountIdleSessions.ATTRIBUTE);
                 session.removeAttribute(AccountLogin.BINDING);session.removeAttribute(AccountLogin.MANAGED);
                 session.removeAttribute("murmwick.account.hash");session.removeAttribute("murmwick.account.generation");
@@ -201,6 +213,11 @@ public final class AccountServlet extends HttpServlet {
                     long remaining=idleTransaction(p,c->AccountIdleSessions.createOrRecover(c,attempt.operation(),accountId,accountGeneration,attempt.fresh()));
                     if(remaining==0){respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",false).put("code","SESSION_ENDED"));return;}
                 }
+                if(idleEnabled(p)&&session!=null&&session.getAttribute(AccountLogin.BINDING) instanceof AccountLogin previous
+                        &&previous.unlimited&&!previous.nonce.equals(attempt.operation())){
+                    idleTransaction(p,c->{AccountIdleSessions.revoke(c,previous.nonce,previous.user,previous.generation);return null;});
+                }
+                TrustedLogin.clear(res);
                 if(atomic)AtomicLoginThrottle.complete(p,attempt,true);else FAILURES.remove(address);
                 session=req.getSession(true);req.changeSessionId();session.setAttribute(USER,id);session.setAttribute(EMAIL,email);session.setAttribute("murmwick.account.hash",expectedHash);session.setAttribute("murmwick.account.generation",generation);
                 if(idleEnabled(p)){
@@ -220,20 +237,17 @@ public final class AccountServlet extends HttpServlet {
                 if(action.equals("sessionTimeout")){
                     if(!body.path("unlimited").isBoolean()){fail(res,400,"请求无效。");return;}
                     boolean unlimited=body.path("unlimited").booleanValue();
-                    long left=idleTransaction(p,c->AccountIdleSessions.touch(c,login.nonce,login.user,login.generation,0));
-                    if(left==0){fail(res,401,"登录会话已结束，请重新登录原账户。");return;}
-                    if(unlimited)login.checkLimit();
-                    AtomicHttp.afterCommit(req,()->login.setUnlimited(unlimited));
+                    setTimeoutMode(p,req,res,session,login,unlimited,(byte[])session.getAttribute("murmwick.account.hash"));
                 }else{
-                    AccountLogin target=login.other(body.path("id").asText());
-                    if(target==null){fail(res,404,"找不到该登录会话。");return;}
-                    idleTransaction(p,c->{
+                    String key=idleTransaction(p,c->{
                         if(AccountIdleSessions.remaining(c,login.nonce,login.user,login.generation)<=0)
                             throw new StorageFailure(401,"SESSION_ENDED","登录会话已结束，请重新登录原账户。");
-                        AccountIdleSessions.revoke(c,target.nonce,login.user,login.generation);
-                        return null;
+                        String target=login.otherNonce(c,body.path("id").asText());
+                        if(target!=null)AccountIdleSessions.revoke(c,target,login.user,login.generation);
+                        return target;
                     });
-                    AtomicHttp.afterCommit(req,target::disconnect);
+                    if(key==null){fail(res,404,"找不到该登录会话。");return;}
+                    AtomicHttp.afterCommit(req,()->AccountLogin.disconnect(key));
                 }
                 respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",true));return;
             }
@@ -263,9 +277,16 @@ public final class AccountServlet extends HttpServlet {
                     byte[] salt=new byte[16];new SecureRandom().nextBytes(salt);byte[] hashed=hash(next,salt);
                     try(PreparedStatement u=c.prepareStatement("UPDATE users SET password_salt=?,password_hash=? WHERE id=?")){u.setBytes(1,salt);u.setBytes(2,hashed);u.setLong(3,id);u.executeUpdate();}
                 }
-                if(session.getAttribute(AccountLogin.BINDING) instanceof AccountLogin login)
-                    AtomicHttp.afterCommit(req,login::disconnectOthers);
-                if(atomic)AtomicLoginThrottle.complete(p,attempt,true);session.removeAttribute("murmwick.password.attempts");session.setAttribute("murmwick.account.hash",hashedForSession(session));req.changeSessionId();respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",true));return;
+                byte[] updated=hashedForSession(session);
+                if(idleEnabled(p)&&session.getAttribute(AccountLogin.BINDING) instanceof AccountLogin login){
+                    idleTransaction(p,c->{AccountIdleSessions.revokeOthers(c,login);return null;});
+                    if(login.unlimited)setTimeoutMode(p,req,res,session,login,true,updated);
+                    AtomicHttp.afterCommit(req,()->login.disconnectOthers((String)req.getSession(false).getAttribute(AccountIdleSessions.ATTRIBUTE)));
+                }
+                if(atomic)AtomicLoginThrottle.complete(p,attempt,true);
+                session.removeAttribute("murmwick.password.attempts");
+                session.setAttribute("murmwick.account.hash",updated);
+                req.changeSessionId();respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",true));return;
             }
             if(action.equals("addKey")||action.equals("selectKey")||action.equals("deleteKey")){
                 String provider=body.path("provider").asText(),id=body.path("id").asText(""),value=body.path("key").asText("").trim(),label=body.path("label").asText("").strip();long user=(Long)session.getAttribute(USER);

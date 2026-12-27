@@ -2,7 +2,6 @@ package com.murmwick;
 
 import java.sql.*;
 import java.util.Objects;
-import java.util.Collections;
 
 /** Shared, non-revivable account-session activity state. Callers own the transaction. */
 final class AccountIdleSessions {
@@ -42,7 +41,7 @@ final class AccountIdleSessions {
     }
     private static long timeLeft(String nonce,Row row,long user,String generation,long now){
         if(row==null||row.revoked||row.user!=user||!Objects.equals(row.generation,generation)||row.activity>now)return 0;
-        if(AccountLogin.unlimited(nonce,user,generation))return Long.MAX_VALUE;
+        if(TrustedLogin.untimed(nonce))return Long.MAX_VALUE;
         return Math.max(0,IDLE_MILLIS-(now-row.activity));
     }
     private static void markExpired(Connection c,String nonce,Row row,long user,String generation,long now)throws SQLException {
@@ -69,11 +68,8 @@ final class AccountIdleSessions {
         if(existing!=null)throw new StorageFailure(409,"SESSION_OPERATION_CONFLICT","登录请求编号已用于其他会话。");
         // The total table is capped; a single bounded deletion prevents expired
         // rows from trapping accounts at the quota. Physical cost is admitted by caller.
-        var keep=AccountLogin.exemptions();
-        String filter=keep.isEmpty()?"":" AND session_nonce NOT IN ("+String.join(",",Collections.nCopies(keep.size(),"?"))+")";
-        try(PreparedStatement q=c.prepareStatement("DELETE FROM murmwick_account_idle_sessions WHERE revoked<>0 OR (last_activity_millis<=?"+filter+")")){
+        try(PreparedStatement q=c.prepareStatement("DELETE FROM murmwick_account_idle_sessions WHERE revoked<>0 OR (last_activity_millis<=? AND session_nonce NOT LIKE 'u1%')")){
             q.setLong(1,now-IDLE_MILLIS);
-            for(int i=0;i<keep.size();i++)q.setString(i+2,keep.get(i));
             q.executeUpdate();
         }
         try(PreparedStatement q=c.prepareStatement("SELECT COUNT(*),SUM(CASE WHEN user_id=? AND user_generation=? THEN 1 ELSE 0 END) FROM murmwick_account_idle_sessions")){
@@ -86,15 +82,48 @@ final class AccountIdleSessions {
     }
     static long touch(Connection c,String nonce,long user,String generation,int ageMillis)throws SQLException {
         transaction(c);if(ageMillis<0||ageMillis>MAX_ACTIVITY_AGE_MILLIS)throw new IllegalArgumentException("Invalid activity age");
-        FileStorage.operationId(nonce);long now=gate(c);Row old=row(c,nonce,true);long left=timeLeft(nonce,old,user,generation,now);if(left==0){markExpired(c,nonce,old,user,generation,now);return 0;}
+        if(!TrustedLogin.untimed(nonce))FileStorage.operationId(nonce);
+        long now=gate(c);Row old=row(c,nonce,true);long left=timeLeft(nonce,old,user,generation,now);if(left==0){markExpired(c,nonce,old,user,generation,now);return 0;}
         long activity=Math.max(old.activity,now-ageMillis);
         try(PreparedStatement q=c.prepareStatement("UPDATE murmwick_account_idle_sessions SET last_activity_millis=? WHERE session_nonce=? AND user_id=? AND user_generation=? AND revoked=0")){
             q.setLong(1,activity);q.setString(2,nonce);q.setLong(3,user);q.setString(4,generation);if(q.executeUpdate()!=1)throw ended();
         }
         return left==Long.MAX_VALUE?left:IDLE_MILLIS-(now-activity);
     }
+    // A mode change rotates the key under the same gate as expiry and
+    // sign-in cleanup. A stale cookie can never reactivate a previous key.
+    static void rotate(Connection c,AccountLogin login,String next)throws SQLException {
+        long left=touch(c,login.nonce,login.user,login.generation,0);
+        if(left<=0)throw ended();
+        if(TrustedLogin.untimed(next)){
+            if(left!=Long.MAX_VALUE){
+                try(var q=c.prepareStatement("SELECT COUNT(*) FROM murmwick_account_idle_sessions "+
+                        "WHERE user_id=? AND user_generation=? AND revoked=0 AND session_nonce LIKE 'u1%'")){
+                    q.setLong(1,login.user);q.setString(2,login.generation);
+                    try(var r=q.executeQuery()){
+                        if(!r.next()||r.getLong(1)>=16)
+                            throw new StorageFailure(409,"SESSION_LIMIT","请先退出一个不限时登录。");
+                    }
+                }
+            }
+        }else FileStorage.operationId(next);
+        try(var q=c.prepareStatement("UPDATE murmwick_account_idle_sessions SET session_nonce=? "+
+                "WHERE session_nonce=? AND user_id=? AND user_generation=? AND revoked=0")){
+            q.setString(1,next);q.setString(2,login.nonce);q.setLong(3,login.user);q.setString(4,login.generation);
+            if(q.executeUpdate()!=1)throw ended();
+        }
+    }
+    static void revokeOthers(Connection c,AccountLogin login)throws SQLException {
+        if(remaining(c,login.nonce,login.user,login.generation)<=0)throw ended();
+        try(var q=c.prepareStatement("UPDATE murmwick_account_idle_sessions SET revoked=1 "+
+                "WHERE user_id=? AND user_generation=? AND session_nonce<>? AND revoked=0")){
+            q.setLong(1,login.user);q.setString(2,login.generation);q.setString(3,login.nonce);q.executeUpdate();
+        }
+    }
     static void revoke(Connection c,String nonce,long user,String generation)throws SQLException {
-        transaction(c);if(nonce==null||generation==null)return;FileStorage.operationId(nonce);gate(c);
+        transaction(c);if(nonce==null||generation==null)return;
+        if(!TrustedLogin.untimed(nonce))FileStorage.operationId(nonce);
+        gate(c);
         try(PreparedStatement q=c.prepareStatement("UPDATE murmwick_account_idle_sessions SET revoked=1 WHERE session_nonce=? AND user_id=? AND user_generation=?")){
             q.setString(1,nonce);q.setLong(2,user);q.setString(3,generation);q.executeUpdate();
         }

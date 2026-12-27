@@ -32,6 +32,17 @@ public final class SecurityFilter implements Filter {
             chain.doFilter(request,response);return;
         }
         if ("/access.css".equals(req.getServletPath()) || RegionAccess.allowed(GeoCountry.forRequest(req), req.getSession(false))) {
+            boolean sameSitePost="POST".equals(req.getMethod())&&"web".equals(req.getHeader("X-Murmwick-Client"))
+                &&DeploymentConfig.allowsOrigin(req.getHeader("Origin"));
+            if(("/api/account".equals(endpoint)&&"GET".equals(req.getMethod()))
+                    ||(endpoint.startsWith("/api/")&&sameSitePost)
+                    ||("/realtime".equals(endpoint)&&DeploymentConfig.allowsOrigin(req.getHeader("Origin")))){
+                try{TrustedLogin.resume(req);}
+                catch(Exception unavailable){
+                    AtomicHttp.failure(res,503,"CLUSTER_UNAVAILABLE","服务器故障，请等待恢复",null);
+                    return;
+                }
+            }
             chain.doFilter(request, response);
             return;
         }

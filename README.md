@@ -18,7 +18,7 @@ Murmwick's first preview combines a bilingual web workspace with a native deskto
 - Sign in to an existing account to save conversations, files and encrypted API keys. Registration is closed. Guests have temporary sessions.
 - Enable account memory in Personalization to add or correct preferences. Future chats and calls can use saved preferences and notes that match the current question. A reply can show how many notes were supplied to the model. Automatic extraction and summaries can incur OpenAI charges.
 - Preview and confirm a profile photo or a reset to the default avatar. New sign-ins expire after ten minutes of inactivity. Checking the timer leaves the deadline unchanged.
-- In **Settings → Login sessions**, choose **No idle timeout** for this sign-in on a trusted device. Review active browsers and up to eight recently ended sessions, or sign out a device. Each account can keep up to 16 untimed sessions. The browser needs its session cookie. Service restarts end these sessions and clear recent history.
+- In **Settings → Login sessions**, choose **No idle timeout** for this sign-in on a trusted device. Review active browsers and up to eight recently ended sessions, or sign out a device. Each account can keep up to 16 untimed sessions. With browser session cookies intact, an untimed sign-in can survive an application reload or a change of server. Clearing cookies, signing out or revoking the sign-in ends access. Password changes sign out other devices. The default ten-minute idle timeout still applies to ordinary sign-ins.
 
 The web catalogue accepts the two listed OpenAI model IDs. The server rejects unsupported models, third-party gateways and custom endpoint URLs. Old chat records and existing files remain accessible.
 

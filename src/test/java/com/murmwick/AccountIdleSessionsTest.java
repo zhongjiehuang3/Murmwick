@@ -43,7 +43,7 @@ class AccountIdleSessionsTest {
     }
 
     @Test
-    void idleExemptionIsPerBoundLoginAndCannotUndoRevocation() throws Exception {
+    void onlyServerIssuedKeysCanOptOutOfIdleExpiryAndNeverUndoRevocation() throws Exception {
         try(Connection c=db(id())){
             String first=id(),second=id(),other=id();
             AccountLogin one=new AccountLogin(first,1,GENERATION,"Mozilla Windows Chrome/100");
@@ -51,42 +51,62 @@ class AccountIdleSessionsTest {
             AccountLogin foreign=new AccountLogin(other,2,GENERATION,"");
             for(AccountLogin login:java.util.List.of(one,two,foreign)){
                 AccountIdleSessions.createOrRecover(c,login.nonce,login.user,GENERATION,true);
-                HttpSession session=mock(HttpSession.class);
-                when(session.getAttribute(AccountLogin.BINDING)).thenReturn(login);
-                login.valueBound(new HttpSessionBindingEvent(session,AccountLogin.BINDING));
+            }
+            String key="u1"+"e".repeat(34);
+            assertThrows(StorageFailure.class,()->AccountIdleSessions.createOrRecover(c,key,1,GENERATION,true));
+            AccountIdleSessions.rotate(c,one,key);
+            assertEquals(0,AccountIdleSessions.createOrRecover(c,first,1,GENERATION,false));
+            c.commit();
+            age(c,key,86_400_000);
+            age(c,second,601_000);
+            assertEquals(0,AccountIdleSessions.remaining(c,second,1,GENERATION));
+            assertEquals(0,AccountIdleSessions.remaining(c,key,2,GENERATION));
+            assertEquals(0,AccountIdleSessions.remaining(c,key,1,id()));
+            AccountIdleSessions.createOrRecover(c,id(),3,GENERATION,true);
+            c.commit();
+            assertEquals(Long.MAX_VALUE,AccountIdleSessions.remaining(c,key,1,GENERATION));
+            var trusted=new AccountLogin(key,1,GENERATION,"Chrome/");
+            var view=trusted.list(c);
+            assertEquals(1,view.path("sessions").size());
+            assertEquals(trusted.id,view.path("current").asText());
+            assertFalse(view.toString().contains(key));
+            assertFalse(view.toString().contains(GENERATION));
+            assertNull(foreign.otherNonce(c,trusted.id));
+            assertNull(trusted.otherNonce(c,trusted.id));
+            assertEquals(key,two.otherNonce(c,trusted.id));
+            assertEquals(Long.MAX_VALUE,AccountIdleSessions.touch(c,key,1,GENERATION,0));
+            c.commit();
+            String timed=id();
+            AccountIdleSessions.rotate(c,trusted,timed);
+            assertEquals(0,AccountIdleSessions.remaining(c,key,1,GENERATION));
+            assertTrue(AccountIdleSessions.remaining(c,timed,1,GENERATION)>590000);
+            String next="u1"+"d".repeat(34);
+            AccountIdleSessions.rotate(c,new AccountLogin(timed,1,GENERATION,""),next);
+            AccountIdleSessions.revoke(c,next,1,GENERATION);
+            c.commit();
+            assertEquals(0,AccountIdleSessions.touch(c,next,1,GENERATION,0));
+            assertEquals(0,AccountIdleSessions.remaining(c,next,1,GENERATION));
+        }
+    }
+
+    @Test
+    void theDatabaseEnforcesTheTrustedDeviceLimitEvenAfterRestart()throws Exception{
+        try(Connection c=db(id())){
+            for(int i=0;i<16;i++){
+                var login=new AccountLogin(id(),1,GENERATION,"");
+                AccountIdleSessions.createOrRecover(c,login.nonce,1,GENERATION,true);
+                AccountIdleSessions.rotate(c,login,"u1"+String.format("%034x",i));
             }
             c.commit();
-            try{
-                one.setUnlimited(true);
-                age(c,first,86_400_000);
-                age(c,second,601_000);
-                assertEquals(0,AccountIdleSessions.remaining(c,second,1,GENERATION));
-                assertEquals(0,AccountIdleSessions.remaining(c,first,2,GENERATION));
-                assertEquals(0,AccountIdleSessions.remaining(c,first,1,id()));
-                AccountIdleSessions.createOrRecover(c,id(),3,GENERATION,true);
-                c.commit();
-                assertEquals(Long.MAX_VALUE,AccountIdleSessions.remaining(c,first,1,GENERATION));
-                var view=one.list(c);
-                assertEquals(1,view.path("sessions").size());
-                assertEquals(one.id,view.path("current").asText());
-                assertFalse(view.toString().contains(first));
-                assertFalse(view.toString().contains(GENERATION));
-                assertNull(one.other(foreign.id));
-                assertNull(one.other(one.id));
-                assertSame(one,two.other(one.id));
-                assertEquals(Long.MAX_VALUE,AccountIdleSessions.touch(c,first,1,GENERATION,0));
-                c.commit();
-                one.setUnlimited(false);
-                assertTrue(AccountIdleSessions.remaining(c,first,1,GENERATION)>590000);
-                one.setUnlimited(true);
-                AccountIdleSessions.revoke(c,first,1,GENERATION);
-                c.commit();
-                assertEquals(0,AccountIdleSessions.touch(c,first,1,GENERATION,0));
-                assertEquals(0,AccountIdleSessions.createOrRecover(c,first,1,GENERATION,false));
-            }finally{
-                for(AccountLogin login:java.util.List.of(one,two,foreign))login.valueUnbound(null);
-            }
-            assertFalse(AccountLogin.unlimited(first,1,GENERATION));
+            var extra=new AccountLogin(id(),1,GENERATION,"");
+            AccountIdleSessions.createOrRecover(c,extra.nonce,1,GENERATION,true);
+            assertEquals("SESSION_LIMIT",assertThrows(StorageFailure.class,
+                ()->AccountIdleSessions.rotate(c,extra,"u1"+"a".repeat(34))).code);
+            AccountIdleSessions.revoke(c,"u1"+"0".repeat(34),1,GENERATION);
+            AccountIdleSessions.rotate(c,extra,"u1"+"a".repeat(34));
+            AccountIdleSessions.revokeOthers(c,new AccountLogin("u1"+"a".repeat(34),1,GENERATION,""));
+            assertEquals(0,AccountIdleSessions.remaining(c,"u1"+String.format("%034x",1),1,GENERATION));
+            assertEquals(Long.MAX_VALUE,AccountIdleSessions.remaining(c,"u1"+"a".repeat(34),1,GENERATION));
         }
     }
 
