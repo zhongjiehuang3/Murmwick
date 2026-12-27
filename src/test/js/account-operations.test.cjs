@@ -448,13 +448,14 @@ test('opening the key manager never seeds a new entry from the current connectio
  `);
   assert.equal(f.element('keyVault').open, true);
   assert.equal(f.element('accountKeyList').children.length, 1);
+  assert.equal(f.element('accountKeyList').children[0].children[0].textContent, 'Default（当前使用）');
   assert.equal(f.element('accountKey').value, '');
   assert.equal(f.element('keyLabelInput').value, '');
   assert.equal(f.element('addAccountKey').disabled, true);
   assert.equal(f.run("keys.get('openai')"), 'synthetic-active');
   assert.equal(f.requests.length, 0);
   f.run("$('accountKey').value='synthetic-new';$('keyLabelInput').value='  ';$('keyForm').oninput()");
-  assert.equal(f.element('addAccountKey').disabled, true);
+  assert.equal(f.element('addAccountKey').disabled, false);
   f.run("$('keyLabelInput').value='Work';$('keyForm').oninput()");
   assert.equal(f.element('addAccountKey').disabled, false);
   f.run('openAccountSettings()');
@@ -462,8 +463,31 @@ test('opening the key manager never seeds a new entry from the current connectio
   assert.equal(f.element('keyLabelInput').value, '');
 });
 
+test('a blank key name leaves numbering to the server, and a custom name is sent as entered', async () => {
+  const f = fixture(ok);
+  f.run(`
+    $('keyForm').reset=()=>{$('accountKey').value='';$('keyLabelInput').value='';};
+    $('keyLabelInput').placeholder='API Key 2';
+    restoreAccount=async()=>true;
+    refreshAccountConnection=()=>{};
+    renderKeyRing=()=>{};
+  `);
+  for (const name of ['', '  ', 'Work']) {
+    f.element('keyLabelInput').value = name;
+    f.element('accountKey').value = 'synthetic-' + f.requests.length;
+    f.element('keyForm').oninput();
+    assert.equal(f.element('addAccountKey').disabled, false);
+    await f.element('keyForm').onsubmit({ preventDefault() {} });
+    assert.equal(f.requests.at(-1).label, name.trim());
+    assert.equal(f.element('addAccountKey').disabled, true);
+  }
+  assert.equal(f.requests.length, 3);
+});
+
 test('the account menu owns sign out, and both key dialogs are specific to OpenAI', () => {
   const html = fs.readFileSync(path.join(__dirname, '../../main/webapp/index.html'), 'utf8');
+  assert.doesNotMatch(html.match(/<input id="keyLabelInput"[^>]*>/)[0], /required/);
+  assert.match(html, /<input id="accountKey"[^>]*required/);
   const menu = html.match(/<div id="accountMenu"[\s\S]*?<\/div>/)[0];
   assert.equal(html.match(/id="accountLogout"/g).length, 1);
   assert.match(menu, /id="accountLogout"/);

@@ -44,10 +44,11 @@ class OpenAiKeyringTest {
             Keyring.migrate(c, vault, 1);
             c.commit();
             try (var result = q.executeQuery(
-                    "SELECT id,user_id,provider,selected,nonce,ciphertext,key_digest FROM api_keys")) {
+                    "SELECT id,user_id,provider,label,selected,nonce,ciphertext,key_digest FROM api_keys")) {
                 assertTrue(result.next());
                 assertEquals(1L, result.getLong("user_id"));
                 assertEquals("openai", result.getString("provider"));
+                assertEquals("API Key 1", result.getString("label"));
                 assertTrue(result.getBoolean("selected"));
                 assertEquals(value, Keyring.decrypt(1, "openai", result.getString("id"),
                         result.getBytes("nonce"), result.getBytes("ciphertext"), vault));
@@ -59,6 +60,41 @@ class OpenAiKeyringTest {
                 assertEquals(3, result.getInt(1));
             }
         }
+    }
+
+    @Test
+    void blankLabelsAdvancePerAccountAndRespectCustomNames() throws Exception {
+        try (Connection c = DriverManager.getConnection("jdbc:h2:mem:key_names;MODE=MySQL");
+                Statement q = c.createStatement()) {
+            q.execute("CREATE TABLE users(id BIGINT PRIMARY KEY)");
+            q.execute("INSERT INTO users VALUES(1),(2)");
+            q.execute("CREATE TABLE api_keys(id VARCHAR(36) PRIMARY KEY,user_id BIGINT,"
+                    + "provider VARCHAR(40),label VARCHAR(120),key_digest BINARY(32),nonce VARBINARY(12),"
+                    + "ciphertext VARBINARY(100),selected BOOLEAN,UNIQUE(user_id,key_digest))");
+            c.setAutoCommit(false);
+            byte[] vault = new byte[32];
+            Keyring.lock(c, 1);
+            Keyring.add(c, 1, "openai", "", "one", vault);
+            Keyring.add(c, 1, "openai", "Work", "two", vault);
+            Keyring.add(c, 1, "openai", "  ", "three", vault);
+            Keyring.add(c, 1, "openai", "API Key 10", "four", vault);
+            Keyring.add(c, 1, "openai", "", "five", vault);
+            Keyring.lock(c, 2);
+            Keyring.add(c, 2, "openai", "", "one", vault);
+            try (ResultSet r = q.executeQuery("SELECT label FROM api_keys ORDER BY user_id,label")) {
+                for (String name : List.of("API Key 1", "API Key 10", "API Key 11", "API Key 2", "Work", "API Key 1")) {
+                    assertTrue(r.next());
+                    assertEquals(name, r.getString(1));
+                }
+                assertFalse(r.next());
+            }
+        }
+    }
+
+    @Test
+    void customNumericLabelsCannotOverflowTheNextName() {
+        assertEquals("API Key 3", Keyring.nextLabel(List.of("Default", "api key 2", "API Key 20 notes")));
+        assertEquals("API Key 2", Keyring.nextLabel(List.of("API Key 1", "API Key " + "9".repeat(112))));
     }
 
     @Test

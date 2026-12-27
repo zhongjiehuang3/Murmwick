@@ -88,6 +88,7 @@ class AccountBootstrapTest {
                 var body = ModelGateway.JSON.readTree(success.bytes.toByteArray());
                 assertEquals(200, success.status.get());
                 assertEquals("Zhongjie Huang", body.path("displayName").asText());
+                assertEquals("API Key 1", body.path("nextKeyLabel").asText());
                 assertEquals(1, f.confirms.get());
                 var page = body.path("workspaceBootstrap");
                 assertEquals(6, page.path("total").asInt());

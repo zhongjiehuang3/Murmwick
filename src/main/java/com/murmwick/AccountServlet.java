@@ -134,7 +134,21 @@ public final class AccountServlet extends HttpServlet {
         try {Properties p=config();long id=(Long)session.getAttribute(USER);ObjectNode out=ModelGateway.JSON.createObjectNode().put("signedIn",true).put("email",(String)session.getAttribute(EMAIL));ObjectNode keys=out.putObject("keys");
             ArrayNode ring=out.putArray("keyRing");byte[] vault=Base64.getDecoder().decode(p.getProperty("vault.key"));
             try(Connection c=db(p)){try(PreparedStatement q=c.prepareStatement("SELECT u.display_name,a.jpeg FROM users u LEFT JOIN murmwick_account_avatars a ON a.user_id=u.id AND a.owner_generation=u.generation WHERE u.id=? AND u.generation=? AND u.active=1")){q.setLong(1,id);q.setString(2,(String)session.getAttribute("murmwick.account.generation"));try(ResultSet r=q.executeQuery()){if(!r.next())throw new SQLException("Account changed");String name=r.getString(1);if(name!=null&&!name.isBlank())out.put("displayName",name);byte[] image=r.getBytes(2);if(image!=null)out.put("avatar",Base64.getEncoder().encodeToString(image));}}
-                c.setAutoCommit(false);try{Keyring.migrate(c,vault,id);c.commit();}catch(Exception e){c.rollback();throw e;}finally{c.setAutoCommit(true);}try(PreparedStatement q=c.prepareStatement("SELECT id,provider,label,nonce,ciphertext,selected FROM api_keys WHERE user_id=? AND provider=? ORDER BY created_at,id")){q.setLong(1,id);q.setString(2,Catalog.OPEN_PROVIDER);try(ResultSet r=q.executeQuery()){while(r.next()){String keyId=r.getString(1),provider=r.getString(2);boolean selected=r.getBoolean(6);ring.addObject().put("id",keyId).put("provider",provider).put("label",r.getString(3)).put("selected",selected);if(selected)keys.put(provider,Keyring.decrypt(id,provider,keyId,r.getBytes(4),r.getBytes(5),vault));}}}
+                c.setAutoCommit(false);try{Keyring.migrate(c,vault,id);c.commit();}catch(Exception e){c.rollback();throw e;}finally{c.setAutoCommit(true);}
+                List<String> labels=new ArrayList<>();
+                try(PreparedStatement q=c.prepareStatement("SELECT id,provider,label,nonce,ciphertext,selected FROM api_keys WHERE user_id=? AND provider=? ORDER BY created_at,id")){
+                    q.setLong(1,id);q.setString(2,Catalog.OPEN_PROVIDER);
+                    try(ResultSet r=q.executeQuery()){
+                        while(r.next()){
+                            String keyId=r.getString(1),provider=r.getString(2),label=r.getString(3);
+                            boolean selected=r.getBoolean(6);
+                            labels.add(label);
+                            ring.addObject().put("id",keyId).put("provider",provider).put("label",label).put("selected",selected);
+                            if(selected)keys.put(provider,Keyring.decrypt(id,provider,keyId,r.getBytes(4),r.getBytes(5),vault));
+                        }
+                    }
+                }
+                out.put("nextKeyLabel",Keyring.nextLabel(labels));
                 if("1".equals(req.getParameter("bootstrap"))){
                     // This bundle is meaningful only inside the existing certified request scope.
                     Connection borrowed=AtomicDatabase.borrowed(p);if(borrowed==null)throw StorageFailure.unavailable();
@@ -254,9 +268,9 @@ public final class AccountServlet extends HttpServlet {
                 if(atomic)AtomicLoginThrottle.complete(p,attempt,true);session.removeAttribute("murmwick.password.attempts");session.setAttribute("murmwick.account.hash",hashedForSession(session));req.changeSessionId();respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",true));return;
             }
             if(action.equals("addKey")||action.equals("selectKey")||action.equals("deleteKey")){
-                String provider=body.path("provider").asText(),id=body.path("id").asText(""),value=body.path("key").asText("").trim(),label=body.path("label").asText("").trim();long user=(Long)session.getAttribute(USER);
+                String provider=body.path("provider").asText(),id=body.path("id").asText(""),value=body.path("key").asText("").trim(),label=body.path("label").asText("").strip();long user=(Long)session.getAttribute(USER);
                 Catalog.requireOpen(provider);
-                if((!action.equals("addKey")&&!id.matches("[0-9a-f-]{36}"))||(action.equals("addKey")&&(label.isBlank()||label.length()>120||value.length()>4096||!value.matches("[\\x21-\\x7e]+")))){fail(res,400,"密钥信息无效。");return;}
+                if((!action.equals("addKey")&&!id.matches("[0-9a-f-]{36}"))||(action.equals("addKey")&&(label.length()>120||value.length()>4096||!value.matches("[\\x21-\\x7e]+")))){fail(res,400,"密钥信息无效。");return;}
                 try(Connection c=db(p)){c.setAutoCommit(false);try{Keyring.migrate(c,Base64.getDecoder().decode(p.getProperty("vault.key")),user);
                     if(action.equals("addKey")){try(PreparedStatement count=c.prepareStatement("SELECT COUNT(*) FROM api_keys WHERE user_id=?")){count.setLong(1,user);try(ResultSet r=count.executeQuery()){r.next();if(r.getInt(1)>=100){c.rollback();fail(res,400,"每个账户最多保存 100 个密钥。");return;}}}id=Keyring.add(c,user,provider,label,value,Base64.getDecoder().decode(p.getProperty("vault.key")));Keyring.select(c,user,provider,id);}
                     else if(action.equals("selectKey"))Keyring.select(c,user,provider,id);

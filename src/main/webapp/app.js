@@ -398,12 +398,23 @@ function render({toBottom = false} = {}) {
     const row = document.createElement('article'); row.className = `message ${message.role}`;
     const avatar = document.createElement('div'); avatar.className = 'avatar'; avatar.setAttribute('aria-hidden','true');
     const body = document.createElement('div'); body.className = 'message-body';
-    const label = document.createElement('div'); label.className = 'message-label'; label.textContent = message.role === 'user' ? t("你") : modelTitle(message.model) || message.providerName || 'Murmwick';
     let content = document.createElement('div'); content.className = 'message-content';
-    if(message.role==='assistant')body.append(label);
-    if(message.role==='assistant'&&(message.startedAt||message.reasoningSummary||message.thinkingSeconds!=null)){
-      const reasoning=document.createElement(message.reasoningSummary?'details':'div');reasoning.className='reasoning-block';
-      const heading=document.createElement(message.reasoningSummary?'summary':'span');heading.className='reasoning-heading';const text=document.createElement('div');text.className='reasoning-text';reasoning.append(heading,text);body.append(reasoning);
+    let header,reasoning,reasoningText;
+    if(message.role==='assistant'){
+      header=element(message.reasoningSummary?'summary':'div',undefined,'message-header');
+      const label=document.createElement('span');label.className='message-label';
+      label.textContent=modelTitle(message.model)||message.providerName||'Murmwick';
+      header.append(label);
+      if(message.startedAt||message.reasoningSummary||message.thinkingSeconds!=null){
+        reasoning=element('span',undefined,'reasoning-heading');
+        header.append(reasoning);
+      }
+      if(message.reasoningSummary){
+        const details=element('details',undefined,'reasoning-block');
+        reasoningText=element('div',undefined,'reasoning-text');
+        details.append(header,reasoningText);
+        body.append(details);
+      }else body.append(header);
     }
     if(message.memoryCount>0)body.append(element('small',t('已提供 {0} 条记忆作为参考',message.memoryCount),'reply-timing'));
     if(typeof StarChatFiles!=='undefined')StarChatFiles.render(body,message,current.messages[index-1]?.content||'');
@@ -474,7 +485,7 @@ function render({toBottom = false} = {}) {
       }
       content=old;
     }
-    view = {row, content, state, locale:language, recoveryButton, reasoning:body.querySelector('.reasoning-block'), timing:body.querySelector('.reply-state'), check: body.querySelector('.text-button')};
+    view = {row, content, state, locale:language, recoveryButton, header, reasoning, reasoningText, timing:body.querySelector('.reply-state'), check: body.querySelector('.text-button')};
     messageViews.set(message, view);
     }
     // Wait for both the transcript and reply to finish, then bind the map to
@@ -502,10 +513,10 @@ function render({toBottom = false} = {}) {
       const summary=message.reasoningSummary||'';
       view.reasoning.hidden=!summary&&message.thinkingSeconds!=null&&elapsed<.5;
       const heading=message.thinkingSeconds==null?t('思考中'):t('已思考');
-      view.reasoning.querySelector('.reasoning-heading').textContent=heading+' · '+Number(elapsed).toFixed(1)+'s';
-      view.reasoning.classList.toggle('thinking-active',message.thinkingSeconds==null&&Boolean(message.startedAt));
-      if(view.reasoningKey!==summary){
-        renderMarkdown(view.reasoning.querySelector('.reasoning-text'),summary,[],{images:false});
+      view.reasoning.textContent=heading+' · '+Number(elapsed).toFixed(1)+'s';
+      view.header.classList.toggle('thinking-active',message.thinkingSeconds==null&&Boolean(message.startedAt));
+      if(view.reasoningText&&view.reasoningKey!==summary){
+        renderMarkdown(view.reasoningText,summary,[],{images:false});
         view.reasoningKey=summary;
       }
     }

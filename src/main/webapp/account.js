@@ -89,7 +89,9 @@ function restoreAccount(bootstrap=false){
  accountWorkspaceBootstrap=null;
  const flight={epoch,bootstrap},avatarVersion=accountAvatarVersion;
  flight.promise=(async()=>{
- try {const r=await fetch(bootstrap?'api/account?bootstrap=1':'api/account',{cache:'no-store'});if(!r.ok)return false;const data=await r.json();if(epoch!==accountIdentityRevision||accountRestoreFlight!==flight)return false;if(accountEmail&&(!data.signedIn||data.email!==accountEmail)){requestReauthentication(accountEmail);return false;}accountWorkspaceBootstrap=null;const durability=r.headers?.get('X-Four-Project-Durability');if(bootstrap&&data.signedIn&&data.workspaceBootstrap){if(!['dual','single'].includes(durability))return false;accountWorkspaceBootstrap={email:data.email,epoch,page:{...data.workspaceBootstrap,confirmedDurability:durability}};}accountEmail=data.signedIn?data.email:'';accountDisplayName=data.signedIn&&typeof data.displayName==='string'?data.displayName:'';accountKeyRing=data.keyRing||[];if(avatarVersion===accountAvatarVersion)accountAvatarData=data.signedIn&&typeof data.avatar==='string'?data.avatar:'';StarStore.setGuestMode(!data.signedIn);if(data.signedIn){keys.clear();for(const [p,k] of Object.entries(data.keys||{}))keys.set(p,k);StarStore.saveKeys(keys);}accountDisplay();if(typeof StarSessionIdle!=='undefined')StarSessionIdle.sync();return Boolean(data.signedIn);}catch{return false;}
+ try {const r=await fetch(bootstrap?'api/account?bootstrap=1':'api/account',{cache:'no-store'});if(!r.ok)return false;const data=await r.json();if(epoch!==accountIdentityRevision||accountRestoreFlight!==flight)return false;if(accountEmail&&(!data.signedIn||data.email!==accountEmail)){requestReauthentication(accountEmail);return false;}accountWorkspaceBootstrap=null;const durability=r.headers?.get('X-Four-Project-Durability');if(bootstrap&&data.signedIn&&data.workspaceBootstrap){if(!['dual','single'].includes(durability))return false;accountWorkspaceBootstrap={email:data.email,epoch,page:{...data.workspaceBootstrap,confirmedDurability:durability}};}accountEmail=data.signedIn?data.email:'';accountDisplayName=data.signedIn&&typeof data.displayName==='string'?data.displayName:'';accountKeyRing=data.keyRing||[];
+  $('keyLabelInput').placeholder=data.nextKeyLabel||'';
+  if(avatarVersion===accountAvatarVersion)accountAvatarData=data.signedIn&&typeof data.avatar==='string'?data.avatar:'';StarStore.setGuestMode(!data.signedIn);if(data.signedIn){keys.clear();for(const [p,k] of Object.entries(data.keys||{}))keys.set(p,k);StarStore.saveKeys(keys);}accountDisplay();if(typeof StarSessionIdle!=='undefined')StarSessionIdle.sync();return Boolean(data.signedIn);}catch{return false;}
  })().finally(()=>{if(accountRestoreFlight===flight)accountRestoreFlight=null;});
  accountRestoreFlight=flight;return flight.promise;
 }
@@ -325,7 +327,7 @@ $('accountSaveKey').onclick=()=>{$('setupDialog').close();openAccountSettings(tr
 const vaultProvider='openai';
 let savingAccountKey=false;
 function updateKeyForm(){
- $('addAccountKey').disabled=savingAccountKey||!$('keyLabelInput').value.trim()||!$('accountKey').value.trim();
+ $('addAccountKey').disabled=savingAccountKey||!$('accountKey').value.trim();
 }
 function resetKeyForm(){
  $('keyForm').reset();
@@ -338,7 +340,7 @@ function openAccountSettings(showKeys=false){
  resetKeyForm();renderKeyRing();document.dispatchEvent(new CustomEvent('murmwick:account-settings-opening'));$('accountSettings').showModal();$('accountSettings').scrollTop=0;
 }
 function renderKeyRing(){const list=$('accountKeyList');list.replaceChildren();const provider=vaultProvider;
- for(const item of accountKeyRing.filter(k=>k.provider===provider)){const row=document.createElement('div');row.className='keyring-row';const name=document.createElement('span');name.textContent=(item.label==='Default'?t('默认密钥'):item.label)+(item.selected?t('（当前使用）'):'');row.append(name);
+ for(const item of accountKeyRing.filter(k=>k.provider===provider)){const row=document.createElement('div');row.className='keyring-row';const name=document.createElement('span');name.textContent=item.label+(item.selected?t('（当前使用）'):'');row.append(name);
   if(!item.selected){const use=document.createElement('button');use.type='button';use.textContent=t('选择');use.onclick=()=>keyringAction('selectKey',provider,item.id);row.append(use);}
   const remove=document.createElement('button');remove.type='button';remove.textContent=t('删除');remove.onclick=()=>{if(confirm(t('确认删除此密钥？')))keyringAction('deleteKey',provider,item.id);};row.append(remove);list.append(row);
  }
@@ -357,7 +359,7 @@ $('passwordForm').onsubmit=async e=>{e.preventDefault();try{await accountRequest
 $('keyForm').onsubmit=async event=>{
  event.preventDefault();
  const key=$('accountKey').value.trim(),label=$('keyLabelInput').value.trim();
- if(!accountEmail||!label||!key||$('addAccountKey').disabled)return;
+ if(!accountEmail||!key||$('addAccountKey').disabled)return;
  const owner=accountEmail,revision=accountIdentityRevision;
  const current=()=>owner===accountEmail&&revision===accountIdentityRevision;
  savingAccountKey=true;updateKeyForm();

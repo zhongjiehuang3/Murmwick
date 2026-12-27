@@ -1,4 +1,5 @@
 package com.murmwick;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.sql.*;
@@ -10,8 +11,35 @@ import javax.crypto.spec.SecretKeySpec;
 final class Keyring {
  static byte[] digest(byte[] vault,String key)throws GeneralSecurityException {Mac m=Mac.getInstance("HmacSHA256");m.init(new SecretKeySpec(vault,"HmacSHA256"));m.update("murmwick-keyring-v1\0".getBytes(StandardCharsets.UTF_8));return m.doFinal(key.getBytes(StandardCharsets.UTF_8));}
  static void lock(Connection c,long user)throws SQLException{try(PreparedStatement q=c.prepareStatement("SELECT id FROM users WHERE id=? FOR UPDATE")){q.setLong(1,user);try(ResultSet r=q.executeQuery()){if(!r.next())throw new SQLException("User unavailable");}}}
+ private static final String PREFIX="API Key ";
+ static String nextLabel(List<String> labels){
+  BigInteger highest=BigInteger.ZERO;
+  for(String label:labels){
+   if(label.matches("(?i)API Key [1-9][0-9]*"))
+    highest=highest.max(new BigInteger(label.substring(PREFIX.length())));
+  }
+  String next=PREFIX+highest.add(BigInteger.ONE);
+  if(next.length()<=120)return next;
+  // A custom name can use all 120 characters. Fall back to a free short name.
+  int n=1;
+  Set<String> used=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+  used.addAll(labels);
+  while(used.contains(PREFIX+n))n++;
+  return PREFIX+n;
+ }
+ // Both the legacy import and addKey hold the user's row lock from migrate().
+ // Read current labels under that lock, even if the transaction has an older snapshot.
+ private static String nextLabel(Connection c,long user,String provider)throws SQLException{
+  List<String> labels=new ArrayList<>();
+  try(PreparedStatement q=c.prepareStatement("SELECT label FROM api_keys WHERE user_id=? AND provider=? FOR UPDATE")){
+   q.setLong(1,user);q.setString(2,provider);
+   try(ResultSet rows=q.executeQuery()){while(rows.next())labels.add(rows.getString(1));}
+  }
+  return nextLabel(labels);
+ }
  static String add(Connection c,long user,String provider,String label,String value,byte[] vault)throws Exception{
   Catalog.requireOpen(provider);
+  if(label.isBlank())label=nextLabel(c,user,provider);
   String id=UUID.randomUUID().toString();byte[] nonce=new byte[12];new SecureRandom().nextBytes(nonce);byte[] encrypted=AccountServlet.crypt(true,value.getBytes(StandardCharsets.UTF_8),vault,nonce,user+":"+provider+":"+id);
   try(PreparedStatement q=c.prepareStatement("INSERT INTO api_keys(id,user_id,provider,label,key_digest,nonce,ciphertext,selected) VALUES(?,?,?,?,?,?,?,FALSE)")){q.setString(1,id);q.setLong(2,user);q.setString(3,provider);q.setString(4,label);q.setBytes(5,digest(vault,value));q.setBytes(6,nonce);q.setBytes(7,encrypted);q.executeUpdate();}return id;
  }
@@ -44,7 +72,7 @@ final class Keyring {
       }
      }
     }
-    if(id==null)id=add(c,user,provider,"Default",value,vault);
+    if(id==null)id=add(c,user,provider,"",value,vault);
     select(c,user,provider,id);
    }
   }
