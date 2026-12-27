@@ -111,7 +111,8 @@ const StarChatFiles=(()=>{
  function render(body,message,prompt){
   const owner=accountEmail,epoch=accountIdentityRevision,chat=current;
   const active=()=>owner===accountEmail&&epoch===accountIdentityRevision&&chat===current;
-  const list=(message.fileIds||[]).map((id,i)=>({id,name:message.fileNames?.[i]||t('附件 {0}',i+1)}));
+  const list=(message.fileIds||[]).map((id,i)=>({id,size:message.fileSizes?.[i],name:message.fileNames?.[i]||t('附件 {0}',i+1)}));
+  if(!owner&&message.localFiles)for(const local of message.localFiles)list.push({local,name:local.name,size:local.size});
   const file=metadata(message);
   if(file)list.push(file);
   for(const ref of message.mediaRefs||[])if(uuid.test(ref.fileId))list.push({id:ref.fileId,name:t('生成的图片')});
@@ -119,7 +120,7 @@ const StarChatFiles=(()=>{
    if(ref.id&&!uuid.test(ref.id))continue;
    const row=element('div',undefined,'chat-file'),name=element('strong',String(ref.name).slice(0,255));
    name.setAttribute('data-no-i18n','');row.append(name);body.append(row);
-   if(ref.size)row.append(element('small',Math.ceil(ref.size/1024)+' KB'));
+   if(ref.size)row.append(element('small',ref.size>=1e6?Number((ref.size/1e6).toFixed(2))+' MB':Math.ceil(ref.size/1000)+' KB'));
    if(removed.has(ref.id)){row.append(element('small',t('文件已移除')));continue;}
    const button=(text,fn)=>{
     const b=element('button',t(text),'text-button');b.type='button';
@@ -129,9 +130,10 @@ const StarChatFiles=(()=>{
     row.append(b);
    };
    button('下载',async()=>{
-    if(ref.id){
-     const stored=await readCloudFile(ref.id);if(!active())return;
-     download(Uint8Array.from(atob(stored.data),v=>v.charCodeAt(0)),stored.name);
+    if(ref.local)download(ref.local,ref.name);
+    else if(ref.id){
+     const stored=await StarAttachments.storedFile(ref.id,ref.size,active);if(!active())return;
+     download(stored,stored.name);
     }else{
      const local=make(message.content,prompt);if(local)download(local.bytes,local.name);
     }

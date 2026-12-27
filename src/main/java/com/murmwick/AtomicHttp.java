@@ -46,7 +46,7 @@ final class AtomicHttp {
                 String action=input.path("action").asText();mutation=("/api/workspace".equals(path)?WORKSPACE_MUTATIONS:ACCOUNT_MUTATIONS).contains(action);
                 login="/api/account".equals(path)&&"login".equals(action);
                 loginQuery="/api/account".equals(path)&&"loginStatus".equals(action);
-                fileProtocol="/api/workspace".equals(path)&&Set.of("reserveUpload","cancelUpload").contains(action);
+                fileProtocol="/api/workspace".equals(path)&&Set.of("reserveUpload","cancelUpload","uploadChunk","completeUpload").contains(action);
                 if(mutation||login||fileProtocol)op=FileStorage.operationId(input.path("operationId").asText());
             }
             if(op==null)op=UUID.randomUUID().toString();

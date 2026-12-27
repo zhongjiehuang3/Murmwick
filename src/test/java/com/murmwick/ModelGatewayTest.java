@@ -59,16 +59,34 @@ class ModelGatewayTest {
     }
 
     @Test
-    void rejectOversizedMixedAndHistoricalDocumentInputs(){
+    void rejectOversizedAndHistoricalDocumentInputs(){
         ObjectNode input=request("openai");
         ObjectNode first=(ObjectNode)input.at("/messages/0");
         first.put("document","data:text/plain;base64,"+"YWFh".repeat(1_398_102));
         assertThrows(ModelGateway.Problem.class,()->ModelGateway.prepare(input,true));
         first.put("document","data:text/plain;base64,YQ==");
-        first.putArray("images").add("data:image/png;base64,AAAA");
+        first.putArray("documents").add("data:text/plain;base64,YQ==");
         assertThrows(ModelGateway.Problem.class,()->ModelGateway.prepare(input,true));
-        first.remove("images");
+        first.remove("documents");
         input.withArray("messages").addObject().put("role","user").put("content","Next");
+        assertThrows(ModelGateway.Problem.class,()->ModelGateway.prepare(input,true));
+    }
+
+    @Test
+    void twentyImagesAndMixedDocumentsReachTheCurrentTurnOnly() throws Exception {
+        var input=request("openai");
+        var turn=(ObjectNode)input.at("/messages/0");
+        var images=turn.putArray("images");
+        for(int i=0;i<20;i++)images.add("data:image/png;base64,AAAA");
+        turn.putArray("documents").add("data:text/plain;base64,YQ==").add("data:application/pdf;base64,JVBERi0=");
+        var parts=ModelGateway.prepare(input,true).body.at("/input/1/content");
+        assertEquals(23,parts.size());
+        assertEquals("input_image",parts.at("/20/type").asText());
+        assertEquals("document.pdf",parts.at("/22/filename").asText());
+        images.add("data:image/png;base64,AAAA");
+        assertThrows(ModelGateway.Problem.class,()->ModelGateway.prepare(input,true));
+        images.remove(20);
+        input.withArray("messages").addObject().put("role","user").put("content","Second question");
         assertThrows(ModelGateway.Problem.class,()->ModelGateway.prepare(input,true));
     }
 

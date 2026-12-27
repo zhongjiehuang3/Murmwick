@@ -14,7 +14,7 @@ final class CallSources {
         "server/RealtimeBridge.java","server/LiveRefusal.java","server/LiveWebRtc.java","server/LiveMaxDelegation.java","server/RealtimeEndpoint.java","server/Parameters.java",
         "server/Catalog.java","server/SecurityFilter.java","server/CallSources.java",
         "browser/storage.js","browser/experience.js","browser/i18n.js","browser/i18n-data.js","browser/app.js","browser/replies.js","browser/advanced.js","browser/live-media.js","browser/audio-capture.js",
-        "browser/chat-files.js","browser/cloud.js","browser/memory.js","browser/session-idle.js","browser/parameters.js","browser/api-links.js","browser/source-viewer.js");
+        "browser/chat-files.js","browser/chat-attachments.js","browser/cloud.js","browser/memory.js","browser/session-idle.js","browser/parameters.js","browser/api-links.js","browser/source-viewer.js");
     static ObjectNode read(String file)throws IOException{
         if(file==null||file.isEmpty()){
             ObjectNode out=ModelGateway.JSON.createObjectNode();ArrayNode files=out.putArray("files");

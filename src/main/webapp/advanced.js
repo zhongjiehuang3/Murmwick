@@ -809,7 +809,6 @@ $('liveFileInput').onchange=async()=>{
   try{
     if(!target)throw Error(t('请先选择支持图片的聊天模型。'));
     validateChatFiles(combined);
-    await checkChatDocument(combined);
     if(!dialog.open||req!==liveFileRequest||req.call!==rt||rt?.idleEnded||req.chat!==current||
        req.owner!==accountEmail||req.revision!==accountIdentityRevision||busy||cloudHydrating||rtConnecting)return;
     const transfer=new DataTransfer();

@@ -144,6 +144,9 @@ function fixture(handler, serverInfo = { serverId: 2 }, environment = {}) {
     'function t(key,...args){return (UI_EN[key]||key).replace(/\\{(\\d+)\\}/g,(_,n)=>args[n]);}',
     context
   );
+  const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
+  vm.runInContext(app.slice(app.indexOf('function chatFileMime('),app.indexOf('function replyResultDetails(')),context);
+  vm.runInContext(fs.readFileSync(path.join(root,'chat-attachments.js'),'utf8'),context);
   vm.runInContext(fs.readFileSync(path.join(root, 'cloud.js'), 'utf8'), context);
   return { elements, requests, element, stored, context, run: code => vm.runInContext(code, context) };
 }
@@ -779,7 +782,7 @@ test('a library FileReader result cannot upload into a later A-B-A account sessi
         release = resolve;
       }),
   });
-  f.element('libraryUpload').files = [{ name: 'private.txt', size: 1 }];
+  f.element('libraryUpload').files = [new File(['a'], 'private.txt')];
   f.element('libraryUpload').value = 'original';
   const pending = f.element('libraryUpload').onchange();
   f.run(
@@ -1789,7 +1792,7 @@ test('upload captures the original folder even if navigation changes during file
       }
     );
   f.run(`fileLibraryFolder='${folder}'`);
-  f.element('libraryUpload').files = [{ name: 'note.txt', size: 1 }];
+  f.element('libraryUpload').files = [new File(['a'], 'note.txt')];
   const pending = f.element('libraryUpload').onchange();
   f.run("fileLibraryFolder=''");
   release('data:text/plain;base64,YQ==');

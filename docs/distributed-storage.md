@@ -12,7 +12,7 @@ The account library stores file bytes, metadata, ownership, trash, quota reserva
 
 ## File operations and capacity
 
-Each account has a library quota of **2,000,000,000 bytes**, including trash and durable pending reservations. A normal upload is limited to **4 MiB** per file. Generated images have a separate per-image limit of **12 MiB**. The workspace reports account-wide usage and quota, including trash and pending reservations; file and pending-operation lists are paginated.
+Each account has a library quota of **2,000,000,000 bytes**, including trash and durable pending reservations. Uploads are limited to **500 MB (500,000,000 bytes)** per file. Files over 4 MiB use 2 MiB segments with size and SHA-256 verification before publication. Generated images have a separate per-image limit of **12 MiB**. The workspace reports account-wide usage and quota, including trash and pending reservations; file and pending-operation lists are paginated.
 
 An upload uses a stable operation UUID, checks capacity and reserves space before accepting content. File data and required metadata are committed through guarded database transactions. Conflicting or stale requests are rejected. If a response is uncertain, retain the original operation ID and query its result before deciding whether a retry is safe; never infer rollback solely from a timeout or issue a new ID to force an uncertain operation. Recycle-bin actions and permanent deletion must follow the same ownership, quota and transaction checks.
 

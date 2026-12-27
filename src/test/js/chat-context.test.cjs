@@ -28,10 +28,10 @@ test('document input is explicit and old documents never become images or repeat
   ctx.validateChatFiles([file]);
   ctx.validateChatFiles([photo,photo,photo,photo]);
   ctx.validateChatFiles([{name:'notes.TXT',size:8,type:''}]);
-  assert.throws(()=>ctx.validateChatFiles([file,photo]));
-  assert.throws(()=>ctx.validateChatFiles([file,file]));
-  assert.throws(()=>ctx.validateChatFiles(Array(5).fill(photo)));
-  assert.throws(()=>ctx.validateChatFiles([{...file,size:4*1024*1024+1}]));
+  ctx.validateChatFiles([file,photo,file]);
+  ctx.validateChatFiles([...Array(20).fill(photo),{name:'mac.dmg',size:500_000_000}]);
+  assert.throws(()=>ctx.validateChatFiles(Array(21).fill(photo)),/20/);
+  assert.throws(()=>ctx.validateChatFiles([{...file,size:500_000_001}]),/500 MB/);
   assert.throws(()=>ctx.validateChatFiles([{...file,size:0}]));
   const wire=ctx.outgoingHistoryMessage({role:'user',content:'Review',attachments:['data:application/pdf;base64,...']});
   assert.deepEqual(Object.keys(wire),['role','content']);

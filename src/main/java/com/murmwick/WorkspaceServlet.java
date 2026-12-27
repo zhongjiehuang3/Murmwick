@@ -10,7 +10,8 @@ import java.util.*;
 /** Account-isolated conversations and bounded file storage. */
 public final class WorkspaceServlet extends HttpServlet {
  static final long QUOTA=2_000_000_000L; static final int FILE_MAX=4*1024*1024;
- static final Set<String> TYPES=Set.of("image/png","image/jpeg","image/webp","audio/mpeg","audio/wav","audio/x-wav","audio/mp4","audio/webm","application/pdf","text/plain","application/zip");
+ static final int MAX_ATTACHMENT_BYTES=500_000_000;
+ static final Set<String> TYPES=Set.of("image/png","image/jpeg","image/webp","audio/mpeg","audio/wav","audio/x-wav","audio/mp4","audio/webm","application/pdf","text/plain","application/zip","application/octet-stream");
  private void send(HttpServletResponse r,int status,JsonNode data)throws IOException{r.setStatus(status);r.setContentType("application/json;charset=UTF-8");r.setHeader("Cache-Control","no-store");ModelGateway.JSON.writeValue(r.getOutputStream(),data);}
  private void fail(HttpServletResponse r,int status,String message)throws IOException{send(r,status,ModelGateway.JSON.createObjectNode().put("error",message));}
  boolean segmentedFileAction(HttpServletRequest req,HttpServletResponse res,long user,JsonNode body,String action)throws Exception{
@@ -19,6 +20,20 @@ public final class WorkspaceServlet extends HttpServlet {
    // an authorization check: activeSession above and each segment's actor check
    // remain mandatory.
    if(action.equals("cancelUpload")){send(res,200,FileStorage.get().cancelUpload(user,body.path("operationId").asText()));return true;}
+   if(action.equals("uploadChunk")||action.equals("completeUpload")){
+    String operation=FileStorage.operationId(body.path("operationId").asText());
+    if(action.equals("completeUpload")){
+     send(res,200,FileStorage.get().uploadSegment(req,user,operation,-1,null));return true;
+    }
+    String data=body.path("data").asText("");
+    if(!body.path("index").isInt()||body.path("index").intValue()<0||data.isEmpty()
+        ||data.length()>((ChunkedPayloadStore.CHUNK_BYTES+2)/3)*4){fail(res,400,"文件分块无效。");return true;}
+    send(res,200,FileStorage.get().uploadSegment(req,user,operation,body.path("index").intValue(),Base64.getDecoder().decode(data)));return true;
+   }
+   if(action.equals("readFileChunk")){
+    if(!body.path("index").isInt()||body.path("index").intValue()<0){fail(res,400,"文件分块无效。");return true;}
+    send(res,200,FileStorage.get().readSegment(user,FileStorage.operationId(body.path("id").asText()),body.path("index").intValue()));return true;
+   }
    if(action.equals("upload")){
     String name=body.path("name").asText(),mime=body.path("mime").asText(),encoded=body.path("data").asText();
     if(name.isBlank()||name.length()>255||name.indexOf('/')>=0||name.indexOf('\\')>=0||!TYPES.contains(mime)||encoded.length()>((FILE_MAX+2)/3)*4){fail(res,400,"文件类型或大小不受支持。");return true;}
@@ -94,7 +109,7 @@ public final class WorkspaceServlet extends HttpServlet {
    }
    if(action.equals("listFiles")){send(res,200,FileStorage.get().list(user,body));return;}
    if(action.equals("reserveUpload")){
-    JsonNode files=body.path("files");if(!files.isArray()||files.size()!=1||!files.get(0).path("size").isIntegralNumber()||files.get(0).path("size").asLong()>FILE_MAX){fail(res,400,"每次普通上传仅支持一个不超过 4 MiB 的文件。");return;}
+    JsonNode files=body.path("files");if(!files.isArray()||files.size()!=1||!files.get(0).path("size").isIntegralNumber()||!files.get(0).path("size").canConvertToLong()||files.get(0).path("size").asLong()>MAX_ATTACHMENT_BYTES){fail(res,400,"每个文件最多 500 MB。");return;}
     send(res,200,FileStorage.get().reserveUpload(req,user,body.path("operationId").asText(),files));return;
    }
    if(action.equals("readFile")){send(res,200,FileStorage.get().read(user,body.path("id").asText()));return;}

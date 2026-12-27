@@ -75,22 +75,33 @@ final class ChunkedPayloadStore {
             q.setString(1,p.id);q.setInt(2,index);q.setInt(3,expected);q.setBytes(4,digest);q.setBytes(5,bytes);q.executeUpdate();
         }
     }
+    static byte[] readPublishedChunk(Connection c,Plan p,int index)throws SQLException{
+        if(!"PUBLISHED".equals(lookup(c,p,true)))throw conflict();
+        return verifiedChunk(c,p,index);
+    }
+    private static byte[] verifiedChunk(Connection c,Plan p,int index)throws SQLException{
+        int expected=length(p,index);
+        try(PreparedStatement q=c.prepareStatement("SELECT byte_count,sha256,content FROM murmwick_payload_chunks WHERE payload_id=? AND chunk_index=?")){
+            q.setString(1,p.id);q.setInt(2,index);try(ResultSet r=q.executeQuery()){
+                if(!r.next())throw corrupt();byte[] bytes=r.getBytes(3);
+                if(bytes==null||bytes.length!=expected||r.getInt(1)!=bytes.length||!MessageDigest.isEqual(sha().digest(bytes),r.getBytes(2)))throw corrupt();
+                return bytes;
+            }
+        }
+    }
     /** Reads one row at a time, never an unbounded ResultSet or aggregate BLOB. */
     private static void copyVerified(Connection c,Plan p,OutputStream output)throws SQLException,IOException{
         MessageDigest complete=sha();long copied=0;
         for(int index=0;index<p.chunkCount;index++){
-            try(PreparedStatement q=c.prepareStatement("SELECT byte_count,sha256,content FROM murmwick_payload_chunks WHERE payload_id=? AND chunk_index=?")){
-                q.setString(1,p.id);q.setInt(2,index);try(ResultSet r=q.executeQuery()){
-                    if(!r.next())throw corrupt();byte[] bytes=r.getBytes(3);
-                    if(bytes==null||bytes.length!=length(p,index)||r.getInt(1)!=bytes.length||!MessageDigest.isEqual(sha().digest(bytes),r.getBytes(2)))throw corrupt();
-                    complete.update(bytes);copied+=bytes.length;if(output!=null)output.write(bytes);
-                }
-            }
+            byte[] bytes=verifiedChunk(c,p,index);
+            complete.update(bytes);copied+=bytes.length;if(output!=null)output.write(bytes);
         }
+        if(!hasAllChunks(c,p)||copied!=p.byteCount||!MessageDigest.isEqual(complete.digest(),p.sha256))throw corrupt();
+    }
+    static boolean hasAllChunks(Connection c,Plan p)throws SQLException{
         try(PreparedStatement q=c.prepareStatement("SELECT COUNT(*) FROM murmwick_payload_chunks WHERE payload_id=?")){
-            q.setString(1,p.id);try(ResultSet r=q.executeQuery()){if(!r.next()||r.getLong(1)!=p.chunkCount)throw corrupt();}
+            q.setString(1,p.id);try(ResultSet r=q.executeQuery()){if(!r.next())throw corrupt();return r.getLong(1)==p.chunkCount;}
         }
-        if(copied!=p.byteCount||!MessageDigest.isEqual(complete.digest(),p.sha256))throw corrupt();
     }
     static void seal(Connection c,Plan p)throws SQLException{
         transaction(c);String state=lookup(c,p,true);

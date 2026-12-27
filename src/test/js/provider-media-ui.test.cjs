@@ -457,7 +457,7 @@ test('unchanged owner passes the real submission handler and stores a completed 
   const f = fixture();
   let uploads = 0,
     dispatches = 0;
-  f.ctx.uploadSubmittedFiles = async (_files, _names, email, active) => {
+  f.ctx.uploadSubmittedFiles = async (_files, email, active) => {
     assert.equal(email, owner);
     assert.equal(active(), true);
     uploads++;

@@ -36,6 +36,24 @@ final class AtomicFileStorage {
         });
     }
     record BinaryFile(String name,String mime,byte[] bytes){}
+    ObjectNode readSegment(long id,String file,int index)throws Exception {
+        return database.run(UUID.randomUUID().toString(),c->{
+            String generation=user(c,id);
+            try(PreparedStatement q=c.prepareStatement("SELECT name,mime,size_bytes FROM library_files WHERE id=? AND user_id=? AND owner_generation=? AND deleted_at IS NULL")){
+                q.setString(1,file);q.setLong(2,id);q.setString(3,generation);
+                try(ResultSet r=q.executeQuery()){
+                    if(!r.next())throw missing();
+                    var payload=filePlan(c,file);
+                    if(payload==null||!file.equals(payload.id())||payload.byteCount()!=r.getLong(3))throw StorageFailure.unavailable();
+                    payloads.owner(payload,id+":"+generation,"FILE");
+                    byte[] bytes=ChunkedPayloadStore.readPublishedChunk(c,payload,index);
+                    return ModelGateway.JSON.createObjectNode().put("id",file).put("name",r.getString(1)).put("mime",r.getString(2))
+                        .put("size",payload.byteCount()).put("index",index).put("chunks",payload.chunkCount())
+                        .put("sha256",Base64.getEncoder().encodeToString(payload.sha256())).put("data",Base64.getEncoder().encodeToString(bytes));
+                }
+            }
+        });
+    }
     ObjectNode read(long id,String file)throws Exception {
         BinaryFile content=readBinary(id,file);return ModelGateway.JSON.createObjectNode().put("name",content.name).put("mime",content.mime).put("data",Base64.getEncoder().encodeToString(content.bytes));
     }
@@ -71,13 +89,13 @@ final class AtomicFileStorage {
         long total=0;ArrayNode normalized=ModelGateway.JSON.createArrayNode();
         for(JsonNode file:metadata){
             String name=file.path("name").asText(),mime=file.path("mime").asText(),sha=file.path("sha256").asText();JsonNode length=file.path("size");
-            if(name.isBlank()||name.length()>255||name.indexOf('/')>=0||name.indexOf('\\')>=0||!WorkspaceServlet.TYPES.contains(mime)||!length.isIntegralNumber()||!length.canConvertToLong()||length.longValue()<1||length.longValue()>GeneratedImages.MAX_IMAGE)
+            if(name.isBlank()||name.length()>255||name.indexOf('/')>=0||name.indexOf('\\')>=0||!WorkspaceServlet.TYPES.contains(mime)||!length.isIntegralNumber()||!length.canConvertToLong()||length.longValue()<1||length.longValue()>(metadata.size()==1?WorkspaceServlet.MAX_ATTACHMENT_BYTES:GeneratedImages.MAX_IMAGE))
                 throw new StorageFailure(400,"INVALID_FILE","文件类型或大小不受支持。");
             try{byte[] hash=Base64.getDecoder().decode(sha);if(hash.length!=32||!Base64.getEncoder().encodeToString(hash).equals(sha))throw new IllegalArgumentException();}
             catch(IllegalArgumentException invalid){throw new StorageFailure(400,"INVALID_FILE","文件摘要无效。");}
             total=Math.addExact(total,length.longValue());normalized.addObject().put("name",name).put("mime",mime).put("size",length.longValue()).put("sha256",sha);
         }
-        if(total>MAX_OPERATION_BYTES)throw new StorageFailure(413,"FILE_TOO_LARGE","单次图片保存批次超过 64 MiB，请分别保存。");return new Plan(normalized,total);
+        if(metadata.size()>1&&total>MAX_OPERATION_BYTES)throw new StorageFailure(413,"FILE_TOO_LARGE","单次图片保存批次超过 64 MiB，请分别保存。");return new Plan(normalized,total);
     }
     ObjectNode reserve(long id,String operation,JsonNode metadata,int preferred)throws Exception {
         FileStorage.operationId(operation);Plan plan=plan(metadata);if(preferred!=1&&preferred!=2)throw StorageFailure.unavailable();
@@ -116,8 +134,51 @@ final class AtomicFileStorage {
         try(PreparedStatement q=c.prepareStatement("SELECT plan_json FROM murmwick_file_payloads WHERE file_id=?")){q.setString(1,file);try(ResultSet r=q.executeQuery()){return r.next()?AtomicPayloads.parse(ModelGateway.JSON.readTree(r.getString(1))):null;}}
     }
     ObjectNode complete(HttpServletRequest request,long id,String op,List<FileStorage.Upload> files)throws Exception {
-        Plan plan=plan(metadata(files));if(database.inside()){if(database.reservationChangedHere(op))throw new SQLException("Reservation must be separately confirmed");return publish(request,id,op,files,plan);}
-        ObjectNode replay=stageContent(request,id,op,files);return replay!=null?replay:publish(request,id,op,files,plan);
+        Plan plan=plan(metadata(files));if(database.inside()){if(database.reservationChangedHere(op))throw new SQLException("Reservation must be separately confirmed");return publish(request,id,op,plan);}
+        ObjectNode replay=stageContent(request,id,op,files);return replay!=null?replay:publish(request,id,op,plan);
+    }
+    // One workspace request owns one bounded transaction. Rebuild the immutable
+    // plan from the reservation, never from a client-supplied file ID or offset.
+    ObjectNode uploadSegment(HttpServletRequest request,long id,String op,int index,byte[] data)throws Exception {
+        FileStorage.operationId(op);
+        return database.run(op,c->{
+            String generation=user(c,id);
+            var prior=find(c,op);
+            if(prior==null||prior.user!=id||!generation.equals(prior.generation)||!"UPLOAD".equals(prior.kind))
+                throw new StorageFailure(404,"OPERATION_NOT_FOUND","上传操作不存在。");
+            actor(request,c,id,generation,op);
+            if("COMMITTED".equals(prior.state))return prior.result();
+            terminal(prior);
+            JsonNode fixed=ModelGateway.JSON.readTree(prior.files);
+            if(fixed.size()!=1||database.reservationChangedHere(op))throw StorageFailure.pending();
+            Plan plan=plan(fixed);
+            byte[] hash=plan.hash();
+            existing(c,id,generation,op,hash);
+            if(plan.bytes!=prior.logical)throw StorageFailure.unavailable();
+            JsonNode file=fixed.get(0);
+            String fileId=file.path("id").asText();
+            var payload=new ChunkedPayloadStore.Plan(fileId,op,"FILE",payloads.mac("payload-owner-v1",id+":"+generation),
+                payloads.mac("payload-request-v1",Base64.getEncoder().encodeToString(hash)+":"+fileId),
+                plan.bytes,ChunkedPayloadStore.chunks(plan.bytes),Base64.getDecoder().decode(file.path("sha256").asText()));
+            contentCapacity(c,op,plan.bytes);
+            var old=filePlan(c,fileId);
+            if(old!=null&&!AtomicPayloads.json(old).equals(AtomicPayloads.json(payload)))throw StorageFailure.unavailable();
+            if(data==null){
+                if(old==null||!ChunkedPayloadStore.hasAllChunks(c,payload))
+                    throw new StorageFailure(409,"UPLOAD_INCOMPLETE","尚有文件分块未上传，请重试。");
+                ChunkedPayloadStore.seal(c,payload);
+                return publish(request,id,op,plan);
+            }
+            if(old==null){
+                try(PreparedStatement q=c.prepareStatement("INSERT INTO murmwick_file_payloads(file_id,operation_id,plan_json) VALUES(?,?,?)")){
+                    q.setString(1,fileId);q.setString(2,op);q.setString(3,AtomicPayloads.json(payload).toString());q.executeUpdate();
+                }
+                ChunkedPayloadStore.reserve(c,payload);
+            }
+            ChunkedPayloadStore.putChunk(c,payload,index,data);
+            refreshFileBudget(c,op,false);
+            return pending(prior).put("index",index);
+        });
     }
     ObjectNode stageContent(HttpServletRequest request,long id,String op,List<FileStorage.Upload> files)throws Exception {
         if(database.inside())throw new SQLException("Chunked stages require separately confirmed transactions");
@@ -133,12 +194,12 @@ final class AtomicFileStorage {
         }
         return null;
     }
-    private ObjectNode publish(HttpServletRequest request,long id,String op,List<FileStorage.Upload> files,Plan plan)throws Exception {
+    private ObjectNode publish(HttpServletRequest request,long id,String op,Plan plan)throws Exception {
         return database.run(op,c->{
             FileStorage.Operation prior=uploading(c,id,op,plan.hash());actor(request,c,id,prior.generation,op);if("COMMITTED".equals(prior.state))return prior.result();contentCapacity(c,op,plan.bytes);
             ArrayNode fixed=(ArrayNode)ModelGateway.JSON.readTree(prior.files);int index=0;
-            for(var file:files){String fixedId=fixed.get(index++).path("id").asText();ChunkedPayloadStore.Plan payload=filePlan(c,fixedId);if(payload==null)throw StorageFailure.pending();ChunkedPayloadStore.publish(c,payload);
-                try(PreparedStatement q=c.prepareStatement("INSERT INTO library_files(id,user_id,name,mime,size_bytes,content,storage_node_id,owner_generation) VALUES(?,?,?,?,?,NULL,?,?)")){q.setString(1,fixedId);q.setLong(2,id);q.setString(3,file.name);q.setString(4,file.mime);q.setInt(5,file.content.length);q.setInt(6,prior.node);q.setString(7,prior.generation);q.executeUpdate();}
+            for(var file:plan.fingerprint){String fixedId=fixed.get(index++).path("id").asText();ChunkedPayloadStore.Plan payload=filePlan(c,fixedId);if(payload==null)throw StorageFailure.pending();ChunkedPayloadStore.publish(c,payload);
+                try(PreparedStatement q=c.prepareStatement("INSERT INTO library_files(id,user_id,name,mime,size_bytes,content,storage_node_id,owner_generation) VALUES(?,?,?,?,?,NULL,?,?)")){q.setString(1,fixedId);q.setLong(2,id);q.setString(3,file.path("name").asText());q.setString(4,file.path("mime").asText());q.setInt(5,file.path("size").intValue());q.setInt(6,prior.node);q.setString(7,prior.generation);q.executeUpdate();}
             }
             try(PreparedStatement q=c.prepareStatement("UPDATE file_storage_users SET used_bytes=used_bytes+?,reserved_bytes=reserved_bytes-? WHERE user_id=? AND generation=? AND reserved_bytes>=?")){q.setLong(1,plan.bytes);q.setLong(2,plan.bytes);q.setLong(3,id);q.setString(4,prior.generation);q.setLong(5,plan.bytes);if(q.executeUpdate()!=1)throw new SQLException("Quota reservation changed");}
             releaseCapacity(c,op);try(PreparedStatement q=c.prepareStatement("UPDATE file_storage_operations SET state='COMMITTED' WHERE op_id=? AND state='RESERVED'")){q.setString(1,op);if(q.executeUpdate()!=1)throw new SQLException("Reservation terminal state changed");}prior.state="COMMITTED";return prior.result();

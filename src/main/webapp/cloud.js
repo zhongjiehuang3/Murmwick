@@ -135,12 +135,52 @@ function forgetFileOperation(operation){
 }
 
 function serialCloud(fn){const result=cloudQueue.then(fn);cloudQueue=result.catch(()=>{});return result;}
-function cleanMessage(m){return {role:m.role,content:m.content||'',memorySource:m.role==='user'&&m.memorySource==='typed'?'typed':undefined,mapChoice:typeof m.mapChoice==='string'&&/^\d{1,12}$/.test(m.mapChoice)?m.mapChoice:undefined,liveCamera:m.liveCamera===true&&m.model==='gpt-live-1.2'?true:undefined,mapTranscriptFailed:m.role==='user'&&(m.mapTranscriptPending===true||m.mapTranscriptFailed===true)?true:undefined,provider:m.provider||'',providerName:m.providerName||'',model:m.model||'',providerContext:m.providerContext==null?undefined:StarStore.requiredProviderContext(m),providerOperationId:/^[0-9a-f-]{36}$/.test(m.providerOperationId||'')?m.providerOperationId:undefined,providerOwnerTab:m.role==='assistant'&&/^[0-9a-f-]{36}$/.test(m.providerOperationId||'')&&/^[0-9a-f]{32}$/.test(m.providerOwnerTab||'')?m.providerOwnerTab:undefined,fileIds:m.fileIds||[],borrowedFileIds:m.borrowedFileIds?.filter(id=>m.fileIds?.includes(id)),fileNames:m.fileNames?.slice(0,4).map(name=>String(name).slice(0,255)),artifact:typeof StarChatFiles==='undefined'?undefined:StarChatFiles.metadata(m),memoryCount:Number.isSafeInteger(m.memoryCount)&&m.memoryCount>0&&m.memoryCount<=50?m.memoryCount:undefined,imageCount:m.imageCount||0,mediaRefs:StarProviderMedia.references(m.mediaRefs||m.media||[]),imageSaveFailed:Boolean(m.imageSaveFailed),stopped:m.role==='assistant'&&m.stopped===true?true:undefined,incomplete:Boolean(m.incomplete),outputLimited:m.role==='assistant'&&m.outputLimited===true?true:undefined,reasoningSummary:m.reasoningSummary||'',thinkingSeconds:m.thinkingSeconds,continuationUnavailable:m.continuationUnavailable===true,details:m.details&&(m.details.webCitations||m.details.webSearchUsed)?{webCitations:m.details.webCitations||[],webSearchUsed:!!m.details.webSearchUsed,googleWidget:m.details.googleWidget||'',...(m.details.realtimeSource==='oai-weather'?{realtimeSource:'oai-weather'}:{})}:undefined};}
+function cleanMessage(m){return {role:m.role,content:m.content||'',memorySource:m.role==='user'&&m.memorySource==='typed'?'typed':undefined,mapChoice:typeof m.mapChoice==='string'&&/^\d{1,12}$/.test(m.mapChoice)?m.mapChoice:undefined,liveCamera:m.liveCamera===true&&m.model==='gpt-live-1.2'?true:undefined,mapTranscriptFailed:m.role==='user'&&(m.mapTranscriptPending===true||m.mapTranscriptFailed===true)?true:undefined,provider:m.provider||'',providerName:m.providerName||'',model:m.model||'',providerContext:m.providerContext==null?undefined:StarStore.requiredProviderContext(m),providerOperationId:/^[0-9a-f-]{36}$/.test(m.providerOperationId||'')?m.providerOperationId:undefined,providerOwnerTab:m.role==='assistant'&&/^[0-9a-f-]{36}$/.test(m.providerOperationId||'')&&/^[0-9a-f]{32}$/.test(m.providerOwnerTab||'')?m.providerOwnerTab:undefined,fileIds:m.fileIds||[],borrowedFileIds:m.borrowedFileIds?.filter(id=>m.fileIds?.includes(id)),fileNames:m.fileNames?.slice(0,64).map(name=>String(name).slice(0,255)),fileSizes:m.fileSizes?.slice(0,64),imageSlots:m.imageSlots?.slice(0,20),artifact:typeof StarChatFiles==='undefined'?undefined:StarChatFiles.metadata(m),memoryCount:Number.isSafeInteger(m.memoryCount)&&m.memoryCount>0&&m.memoryCount<=50?m.memoryCount:undefined,imageCount:m.imageCount||0,mediaRefs:StarProviderMedia.references(m.mediaRefs||m.media||[]),imageSaveFailed:Boolean(m.imageSaveFailed),stopped:m.role==='assistant'&&m.stopped===true?true:undefined,incomplete:Boolean(m.incomplete),outputLimited:m.role==='assistant'&&m.outputLimited===true?true:undefined,reasoningSummary:m.reasoningSummary||'',thinkingSeconds:m.thinkingSeconds,continuationUnavailable:m.continuationUnavailable===true,details:m.details&&(m.details.webCitations||m.details.webSearchUsed)?{webCitations:m.details.webCitations||[],webSearchUsed:!!m.details.webSearchUsed,googleWidget:m.details.googleWidget||'',...(m.details.realtimeSource==='oai-weather'?{realtimeSource:'oai-weather'}:{})}:undefined};}
 function chatData(c){return {draft:c.draft||'',messages:c.messages.filter(m=>typeof m.content==='string'&&(m.content||/^[0-9a-f-]{36}$/.test(m.providerOperationId||''))).map(cleanMessage)};}
 async function cloudUpload(data,name){const comma=data.indexOf(','),mime=data.slice(5,comma).split(';')[0],encoded=data.slice(comma+1);if(comma<0||!data.startsWith('data:')||!data.slice(0,comma).endsWith(';base64'))throw Error(t('不支持的文件'));return (await workspaceRequest({action:'upload',name,mime,data:encoded})).id;}
 async function readCloudFile(id){const f=await workspaceRequest({action:'readFile',id});return {...f,url:`data:${f.mime};base64,${f.data}`};}
-async function uploadSubmittedFiles(data,files,expectedEmail=accountEmail,active=()=>true){const epoch=accountIdentityRevision;function check(){workspaceOwner(expectedEmail,epoch);if(!active())throw Error('The original file conversation changed.');}check();const ids=[];for(let i=0;i<data.length;i++){check();const key=data[i];if(librarySelection.has(key))ids.push(librarySelection.get(key));else{const id=await cloudUpload(key,files[i]?.name||`attachment-${i+1}`);check();ids.push(id);}}check();librarySelection.clear();return ids;}
-async function hydrateChat(c){const email=accountEmail,epoch=accountIdentityRevision;workspaceOwner(email,epoch);for(const m of c.messages){workspaceOwner(email,epoch);if(m.fileIds?.length){let list=[];for(const id of m.fileIds){try{const file=await readCloudFile(id);workspaceOwner(email,epoch);list.push(file.url);}catch(error){workspaceOwner(email,epoch);m.attachmentOmitted=true;}}if(m.imageCount){m.images=list.slice(0,m.imageCount);m.attachments=list.slice(m.imageCount);}else m.attachments=list;}if(m.mediaRefs?.length)m.mediaRefs=StarProviderMedia.references(m.mediaRefs);if(m.imageSaveFailed)m.warning=t('图片已生成，但未能保存到文件库；请在刷新前下载图片。');}workspaceOwner(email,epoch);c.hydrated=true;}
+async function uploadSubmittedFiles(files,expectedEmail=accountEmail,active=()=>true){
+ const epoch=accountIdentityRevision;
+ function check(){workspaceOwner(expectedEmail,epoch);if(!active())throw Error('The original file conversation changed.');}
+ const ids=[];
+ for(const file of files){
+  check();
+  const id=librarySelection.get(file)||await StarAttachments.upload(file,expectedEmail,epoch,check,
+   message=>{check();$('busyStatus').textContent=message;});
+  check();ids.push(id);
+ }
+ return ids;
+}
+async function hydrateChat(c){
+ const email=accountEmail,epoch=accountIdentityRevision;workspaceOwner(email,epoch);
+ for(const m of c.messages){
+  workspaceOwner(email,epoch);
+  if(m.fileIds?.length){
+   // Current chats keep the original order and fetch only small, viewable
+   // images. Never download large originals just to open the conversation.
+   const slots=Array.isArray(m.imageSlots)?m.imageSlots.slice(0,20):null;
+   const list=[];
+   let available=4*1024*1024;
+   for(const i of slots||m.fileIds.keys()){
+    if(slots&&(!Number.isInteger(i)||i<0||i>=m.fileIds.length||!Number.isSafeInteger(m.fileSizes?.[i])||m.fileSizes[i]<1||m.fileSizes[i]>available))continue;
+    try{
+     const file=await readCloudFile(m.fileIds[i]);workspaceOwner(email,epoch);
+     if(slots){
+      if(!['image/jpeg','image/webp','image/png'].includes(file.mime))continue;
+      available-=m.fileSizes[i];
+     }
+     list.push(file.url);
+    }catch(error){workspaceOwner(email,epoch);m.attachmentOmitted=true;}
+   }
+   if(slots)m.images=list;
+   else if(m.imageCount){m.images=list.slice(0,m.imageCount);m.attachments=list.slice(m.imageCount);}
+   else m.attachments=list;
+  }
+  if(m.mediaRefs?.length)m.mediaRefs=StarProviderMedia.references(m.mediaRefs);
+  if(m.imageSaveFailed)m.warning=t('图片已生成，但未能保存到文件库；请在刷新前下载图片。');
+ }
+ workspaceOwner(email,epoch);c.hydrated=true;
+}
 async function loadCloudChats(firstPage=null,readPage=workspaceRequest){
  const owner=accountEmail,epoch=accountIdentityRevision;
  workspaceOwner(owner,epoch);
@@ -195,11 +235,11 @@ async function importGeneratedImage(ref,sourceOperation,expectedEmail,epoch){
 
 function guestAttachmentData(url){
  const match=/^data:([a-z0-9.+/-]+);base64,([A-Za-z0-9+/]*={0,2})$/i.exec(typeof url==='string'?url:'');
- const allowed=new Set(['image/png','image/jpeg','image/webp','audio/mpeg','audio/wav','audio/x-wav','audio/mp4','audio/webm','application/pdf','text/plain']),maximum=4*1024*1024;
+ const allowed=new Set(['image/png','image/jpeg','image/webp','audio/mpeg','audio/wav','audio/x-wav','audio/mp4','audio/webm','application/pdf','text/plain',...Object.values(typeof StarAttachments==='undefined'?{}:StarAttachments.office)]),maximum=4*1024*1024;
  if(!match||!allowed.has(match[1].toLowerCase())||match[2].length>Math.ceil(maximum/3)*4)throw Error('This guest attachment cannot be safely imported. Ordinary files must be supported base64 data of at most 4 MiB. The original guest content is retained.');
  let raw;try{raw=atob(match[2]);}catch{throw Error('The original guest attachment encoding is invalid. Guest content is retained.');}
  if(!raw.length||raw.length>maximum||btoa(raw)!==match[2])throw Error('The original guest attachment is empty, oversized or has ambiguous encoding. Guest content is retained.');
- return {mime:match[1].toLowerCase(),encoded:match[2],bytes:Uint8Array.from(raw,char=>char.charCodeAt(0))};
+ return {mime:match[1].startsWith('application/vnd.')?'application/octet-stream':match[1].toLowerCase(),encoded:match[2],bytes:Uint8Array.from(raw,char=>char.charCodeAt(0))};
 }
 function guestAttachments(message){const images=message.images?.length?message.images:(message.image?[message.image]:[]),extra=message.attachments||[];return {images,all:[...images,...extra]};}
 function checkGuestImportable(chats){
@@ -364,11 +404,11 @@ async function refreshFiles(page=fileLibraryPage){
    const icon=document.createElement('span');icon.className='library-file-icon';const mime=String(f.mime||'');icon.textContent=mime.startsWith('image/')?'IMG':mime==='application/pdf'?'PDF':mime.startsWith('audio/')?'♫':mime==='application/zip'?'ZIP':mime==='text/plain'?'TXT':'FILE';
    const name=document.createElement('span');name.className='library-file-name';name.textContent=f.name;name.title=f.name;name.setAttribute('data-no-i18n','');label.append(check,icon,name);
    const date=document.createElement('span');date.className='library-file-date';const d=new Date(f.createdAt||'');date.textContent=Number.isNaN(d.getTime())?'—':new Intl.DateTimeFormat(language==='zh'?'zh-CN':'en-GB',{day:'numeric',month:'short',year:'numeric'}).format(d);
-   const size=document.createElement('span');size.className='library-file-size';size.textContent=f.size>=1024*1024?(f.size/1024/1024).toFixed(2)+' MB':(f.size/1024).toFixed(1)+' KB';
+   const size=document.createElement('span');size.className='library-file-size';size.textContent=f.size>=1e6?(f.size/1e6).toFixed(2)+' MB':(f.size/1000).toFixed(1)+' KB';
    const menu=document.createElement('details');menu.className='library-file-menu';const summary=document.createElement('summary');summary.textContent='⋯';summary.setAttribute('aria-label',t('文件操作：{0}',f.name));menu.append(summary);
    const actions=document.createElement('div');actions.className='library-file-actions';const toggle=document.createElement('button');toggle.type='button';toggle.textContent=f.trashed?t('恢复'):t('移入回收箱');
    toggle.onclick=async()=>{if(!libraryContextCurrent())return;toggle.disabled=true;try{await workspaceRequest({action:f.trashed?'restoreFile':'trashFile',id:f.id});markLibraryFiles([f.id],!f.trashed);fileLibraryChecked.delete(f.id);await refreshFiles();}catch(e){$('libraryMessage').textContent=e.message;}finally{toggle.disabled=false;}};actions.append(toggle);
-   if(!f.trashed){const download=document.createElement('button');download.type='button';download.textContent=t('下载');download.onclick=async()=>{if(!libraryContextCurrent())return;download.disabled=true;try{const file=await readCloudFile(f.id);if(!libraryContextCurrent())return;const bytes=Uint8Array.from(atob(file.data),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes],{type:file.mime}));const link=document.createElement('a');link.href=url;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){if(libraryContextCurrent())$('libraryMessage').textContent=e.message;}finally{download.disabled=false;}};actions.append(download);const move=document.createElement('select');move.className='library-move-target';move.setAttribute('aria-label',t('移动文件：{0}',f.name));const root=new Option(t('所有文件'),'');move.append(root);for(const folder of fileLibraryFolders)move.append(new Option(folder.name,folder.id));move.value=f.folderId||'';const button=document.createElement('button');button.type='button';button.textContent=t('移动');button.onclick=async()=>{if(!libraryContextCurrent())return;button.disabled=true;try{await workspaceRequest({action:'moveFile',id:f.id,folderId:move.value});await refreshFiles();}catch(e){$('libraryMessage').textContent=e.message;}finally{button.disabled=false;}};actions.append(move,button);}
+   if(!f.trashed){const download=document.createElement('button');download.type='button';download.textContent=t('下载');download.onclick=async()=>{if(!libraryContextCurrent())return;download.disabled=true;try{const file=await StarAttachments.storedFile(f.id,f.size,libraryContextCurrent);if(!libraryContextCurrent())return;const url=URL.createObjectURL(file.slice(0,file.size,'application/octet-stream'));const link=document.createElement('a');link.href=url;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){if(libraryContextCurrent())$('libraryMessage').textContent=e.message;}finally{download.disabled=false;}};actions.append(download);const move=document.createElement('select');move.className='library-move-target';move.setAttribute('aria-label',t('移动文件：{0}',f.name));const root=new Option(t('所有文件'),'');move.append(root);for(const folder of fileLibraryFolders)move.append(new Option(folder.name,folder.id));move.value=f.folderId||'';const button=document.createElement('button');button.type='button';button.textContent=t('移动');button.onclick=async()=>{if(!libraryContextCurrent())return;button.disabled=true;try{await workspaceRequest({action:'moveFile',id:f.id,folderId:move.value});await refreshFiles();}catch(e){$('libraryMessage').textContent=e.message;}finally{button.disabled=false;}};actions.append(move,button);}
    if(f.trashed){const del=document.createElement('button');del.type='button';del.textContent=t('永久删除');del.onclick=async()=>{if(!libraryContextCurrent())return;if(!confirm(t('确认永久删除此文件？')))return;del.disabled=true;try{await workspaceRequest(f.size>3145728?{action:'deleteFile',id:f.id}:{action:'deleteFiles',ids:[f.id]});markLibraryFiles([f.id],true);fileLibraryChecked.delete(f.id);await refreshFiles();}catch(e){$('libraryMessage').textContent=e.message;}finally{del.disabled=false;}};actions.append(del);}
    menu.append(actions);row.append(label,date,size,menu);out.append(row);
   }
@@ -429,35 +469,28 @@ $('trashSelectedFiles').onclick=async()=>{
  }catch(e){if(current())$('libraryMessage').textContent=e.message;}
  finally{if(current()){fileLibraryBatch=null;renderFileLibraryStatus();}}
 };
-$('libraryUpload').onchange=async()=>{const files=[...$('libraryUpload').files],email=accountEmail,epoch=accountIdentityRevision,targetFolder=fileLibraryView==='active'?fileLibraryFolder:'';const check=()=>workspaceOwner(email,epoch);$('libraryMessage').textContent=t('上传中…');try{check();for(const f of files){check();if(f.size>4*1024*1024)throw Error(t('每个文件最多 4 MiB。'));const data=await readFileData(f);check();const id=await cloudUpload(data,f.name);check();if(targetFolder){try{await workspaceRequest({action:'moveFile',id,folderId:targetFolder});}catch(e){check();throw Error(t('文件已上传到全部文件，但未能移入文件夹：{0}',e.message));}check();}} $('libraryMessage').textContent=t('已上传。');await refreshFiles(1);}catch(e){if(accountEmail===email&&accountIdentityRevision===epoch)$('libraryMessage').textContent=e.message;}finally{if(accountEmail===email&&accountIdentityRevision===epoch)$('libraryUpload').value='';}};
+$('libraryUpload').onchange=async()=>{const files=[...$('libraryUpload').files],email=accountEmail,epoch=accountIdentityRevision,targetFolder=fileLibraryView==='active'?fileLibraryFolder:'';const check=()=>workspaceOwner(email,epoch);$('libraryMessage').textContent=t('上传中…');try{check();for(const f of files){check();const id=await StarAttachments.upload(f,email,epoch,check,message=>{check();$('libraryMessage').textContent=message;});check();if(targetFolder){try{await workspaceRequest({action:'moveFile',id,folderId:targetFolder});}catch(e){check();throw Error(t('文件已上传到全部文件，但未能移入文件夹：{0}',e.message));}check();}} $('libraryMessage').textContent=t('已上传。');await refreshFiles(1);}catch(e){if(accountEmail===email&&accountIdentityRevision===epoch)$('libraryMessage').textContent=e.message;}finally{if(accountEmail===email&&accountIdentityRevision===epoch)$('libraryUpload').value='';}};
 $('useLibraryFiles').onclick=async()=>{
  if(fileLibraryView!=='active'||fileLibraryBatch||busy||realtimeActive)return;
  const email=accountEmail,epoch=accountIdentityRevision,ids=[...fileLibraryChecked];
  const check=()=>workspaceOwner(email,epoch);
- if(!ids.length||ids.length>4){
-  $('libraryMessage').textContent=t('一个 PDF 或 TXT，或最多 4 张 PNG、JPEG、WebP 图片，合计最多 4 MB。');
-  return;
- }
+ if(!ids.length)return;
+ if(ids.length>64){$('libraryMessage').textContent=t('每条消息最多添加 64 个附件。');return;}
+ const chat=current;
+ const active=()=>current===chat&&!busy&&!realtimeActive&&$('libraryDialog').open;
  try{
   check();
-  const transfer=new DataTransfer(),selected=new Map();
-  for(const id of ids){
-   const file=await readCloudFile(id);
-   check();
-   const bytes=Uint8Array.from(atob(file.data),c=>c.charCodeAt(0));
-   transfer.items.add(new File([bytes],file.name,{type:file.mime}));
-   selected.set(file.url,id);
-  }
-  const files=[...transfer.files];
-  validateChatFiles(files);
-  await checkChatDocument(files);
-  check();
-  if(busy||realtimeActive||!$('libraryDialog').open)return;
   if(!selectedModel()?.inputs.includes('image')||$('task').value!=='chat')throw Error(t('请先选择支持图片的聊天模型。'));
-  newChat();
-  librarySelection=selected;
-  $('inputFile').files=transfer.files;
-  $('inputFile').dispatchEvent(new Event('change'));
+  const selected=new Map();
+  for(const id of ids){
+   const file=await StarAttachments.storedFile(id,fileLibrarySizes.get(id),active);
+   check();selected.set(file,id);
+  }
+  if(!active())return;
+  const files=[...$('inputFile').files,...selected.keys()];
+  validateChatFiles(files);
+  for(const [file,id] of selected)librarySelection.set(file,id);
+  StarAttachments.replace(files);
   $('libraryDialog').close();
  }catch(e){$('libraryMessage').textContent=e.message;}
 };

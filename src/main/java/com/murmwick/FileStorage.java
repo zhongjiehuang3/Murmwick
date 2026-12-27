@@ -152,6 +152,12 @@ class FileStorage implements XaTransactions.Journal,AutoCloseable {
     }
     ObjectNode list(long user,JsonNode input)throws Exception{return request(()->atomic!=null?atomic.list(user,input):listNow(user,input));}
     ObjectNode read(long user,String id)throws Exception{return request(()->atomic!=null?atomic.read(user,id):readNow(user,id));}
+    ObjectNode readSegment(long user,String file,int index)throws Exception{
+        return request(()->atomic.readSegment(user,file,index));
+    }
+    ObjectNode uploadSegment(HttpServletRequest req,long user,String op,int index,byte[] data)throws Exception{
+        return request(()->atomic.uploadSegment(req,user,op,index,data));
+    }
     AtomicFileStorage.BinaryFile readBinary(long user,String id)throws Exception{return request(()->{
         if(atomic!=null)return atomic.readBinary(user,id);ObjectNode old=readNow(user,id);return new AtomicFileStorage.BinaryFile(old.path("name").asText(),old.path("mime").asText(),Base64.getDecoder().decode(old.path("data").asText()));
     });}

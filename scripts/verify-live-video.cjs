@@ -191,7 +191,7 @@ async function run(browser, width, height) {
     });
     assert.equal(await page.locator('#attachLiveFile').innerText(), '发文件');
     await page.locator('#attachLiveFile').click();
-    await page.locator('#liveFileInput').setInputFiles({name:'unsupported.exe', mimeType:'application/octet-stream', buffer:Buffer.from('bad')});
+    await page.locator('#liveFileInput').setInputFiles({name:'empty.bin', mimeType:'application/octet-stream', buffer:Buffer.alloc(0)});
     await page.locator('#liveFileError').waitFor();
     await page.locator('#cancelLiveFile').click();
     assert.equal(await page.evaluate(() => rt.recording), true);
