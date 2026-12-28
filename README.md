@@ -46,6 +46,8 @@ Model input copies share a 4 MiB budget. The browser can resize images, send an 
 
 Select a picture in the composer or above a sent message for a larger view. Use the arrows, left and right keys, thumbnail strip or a swipe to browse that draft or message’s pictures. Press Escape or select the close button to return without changing the draft. When reopening a chat, select **Load image** to fetch a large original on demand.
 
+Pinch on a Mac trackpad or touchscreen, or scroll the mouse wheel over the picture to zoom between 100% and 800% of the fitted view. Drag the enlarged picture to inspect details. Double-click to toggle between 100% and 200%, or select the percentage to reset the view. Each new picture opens at 100%.
+
 If sound stops after opening the camera, tap **Restore sound**. This resumes playback in the current call. Check media volume and Bluetooth output if you still cannot hear. A spoken paraphrase no longer replaces the complete written answer.
 
 ## Follow-up questions in calls
@@ -92,7 +94,7 @@ Run `python3 -B scripts/check-war.py` to check an existing WAR. An optional argu
 
 For a local media test with Playwright and an H.264-capable Chromium, run `node scripts/verify-live-video.cjs`. Set `CHROMIUM` to an installed executable if needed. The test uses synthetic devices and local peers. On a browser that blocks UDP, `--simulate-channel` checks the controls, SDP and preview without verifying remote frame delivery.
 
-Run `node scripts/verify-chat-attachments.cjs` to check paste, drag and drop, removal, text expansion and limits. Add `--full-size` to hash and send a 500 MB test file in chunks to a simulated endpoint in the browser. The test uses no paid model calls.
+Run `node scripts/verify-chat-attachments.cjs` to check paste, drag and drop, removal, text expansion, attachment limits, and photo navigation, zoom and panning before and after sending. Add `--full-size` to hash and send a 500 MB test file in chunks to a simulated endpoint in the browser. The test uses no paid model calls.
 
 ## Deployment and transactions
 

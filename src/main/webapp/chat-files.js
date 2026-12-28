@@ -147,6 +147,7 @@ const StarChatFiles=(()=>{
   return photos;
  }
  const paths={
+  minus:'M5 12h14',plus:'M5 12h14M12 5v14',
   close:'M6 6l12 12M6 18L18 6',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
   save:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
@@ -242,18 +243,140 @@ const StarChatFiles=(()=>{
    }));
   });
  }
+ // Zoom and translation are relative to the centered, fitted image. Neither
+ // the thumbnail nor the original file is changed when inspecting a detail.
+ function photoZoom(stage,move){
+  const max=8;
+  let image,frame,fit=0,scale=1,x=0,y=0,drag,gesture,touch,swipe,pointer;
+  const controls=element('div',undefined,'photo-zoom');
+  controls.setAttribute('role','group');controls.setAttribute('aria-label',t('预览缩放'));
+  const less=control('minus',t('缩小'),()=>zoom(scale/1.25));
+  const more=control('plus',t('放大'),()=>zoom(scale*1.25));
+  const reset=element('button','100%','photo-reset');
+  reset.type='button';reset.title=t('重置预览缩放');reset.setAttribute('aria-label',reset.title);
+  reset.onclick=()=>zoom(1);
+  controls.append(less,reset,more);
+  function clamp(offset,overflow){
+   const edge=Math.max(0,overflow/2);
+   return Math.min(edge,Math.max(-edge,offset));
+  }
+  function paint(){
+   if(image&&frame){
+    x=clamp(x,image.naturalWidth*fit*scale-frame.width);
+    y=clamp(y,image.naturalHeight*fit*scale-frame.height);
+    image.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')';
+   }
+   stage.classList.toggle('magnified',scale>1);
+   less.disabled=!image||scale===1;more.disabled=!image||scale===max;
+   reset.disabled=!image;
+   const percent=Math.round(scale*100)+'%';
+   if(reset.textContent!==percent)reset.textContent=percent;
+  }
+  function resize(){
+   if(!image)return;
+   frame=stage.getBoundingClientRect();
+   if(!frame.width||!frame.height)return;
+   const prev=fit;
+   fit=Math.min(2,frame.width/image.naturalWidth,frame.height/image.naturalHeight);
+   if(prev){x*=fit/prev;y*=fit/prev;}
+   image.style.width=image.naturalWidth*fit+'px';
+   image.style.height=image.naturalHeight*fit+'px';
+   paint();
+  }
+  const observer=new ResizeObserver(resize);
+  observer.observe(stage);
+  function setImage(next){
+   image=next;fit=x=y=0;scale=1;
+   drag=gesture=touch=swipe=pointer=null;
+   stage.classList.remove('dragging');
+   if(image)resize();else paint();
+  }
+  // Keep the point under the cursor or pinch center fixed. Moving both
+  // fingers together also pans without changing the magnification.
+  function zoom(value,to,from=to){
+   if(!image||!fit||!Number.isFinite(value))return;
+   // A pinch followed by its inverse can finish just above 1 due to rounding.
+   const next=value<1.000001?1:Math.min(max,value),ratio=next/scale;
+   if(to){
+    const cx=frame.left+frame.width/2,cy=frame.top+frame.height/2;
+    x=to.clientX-cx+(x+cx-from.clientX)*ratio;
+    y=to.clientY-cy+(y+cy-from.clientY)*ratio;
+   }else{x*=ratio;y*=ratio;}
+   scale=next;paint();
+  }
+  // Chromium and Firefox encode trackpad pinches as Ctrl+wheel. Safari
+  // reports a cumulative scale for each WebKit gesture instead.
+  stage.addEventListener('wheel',e=>{
+   e.preventDefault();
+   if(gesture||touch||!e.deltaY)return;
+   const unit=e.deltaMode===1?16:e.deltaMode===2?frame?.height:1;
+   const delta=Math.max(-3,Math.min(3,e.deltaY*unit*(e.ctrlKey ? .01 : .002)));
+   zoom(scale*Math.exp(-delta),e);
+  },{passive:false});
+  stage.addEventListener('gesturestart',e=>{
+   e.preventDefault();
+   if(!touch)gesture={scale,anchor:e.clientX||e.clientY?e:pointer};
+  },{passive:false});
+  stage.addEventListener('gesturechange',e=>{
+   e.preventDefault();
+   if(gesture)zoom(gesture.scale*e.scale,gesture.anchor);
+  },{passive:false});
+  stage.addEventListener('gestureend',e=>{e.preventDefault();gesture=null;},{passive:false});
+  stage.ondblclick=e=>{
+   if(e.target===image){e.preventDefault();zoom(scale===1?2:1,e);}
+  };
+  stage.onpointerdown=e=>{
+   if(e.pointerType==='touch'||e.button!==0||scale===1||e.target!==image)return;
+   image.setPointerCapture(e.pointerId);drag=e;stage.classList.add('dragging');
+  };
+  stage.onpointermove=e=>{
+   if(e.pointerType==='touch')return;
+   pointer=e;
+   if(drag&&drag.pointerId===e.pointerId){zoom(scale,e,drag);drag=e;}
+  };
+  stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=e=>{
+   if(drag?.pointerId===e.pointerId){drag=null;stage.classList.remove('dragging');}
+  };
+  function center(points){
+   const [a,b]=points;
+   if(!b)return a;
+   return {clientX:(a.clientX+b.clientX)/2,clientY:(a.clientY+b.clientY)/2,
+    span:Math.hypot(b.clientX-a.clientX,b.clientY-a.clientY)};
+  }
+  stage.addEventListener('touchstart',e=>{
+   gesture=null;touch=center(e.touches);
+   swipe=scale===1&&e.touches.length===1?touch:null;
+  },{passive:true});
+  stage.addEventListener('touchmove',e=>{
+   if(!touch||swipe)return;
+   e.preventDefault();
+   const next=center(e.touches);
+   zoom(touch.span&&next.span?scale*next.span/touch.span:scale,next,touch);
+   touch=next;
+  },{passive:false});
+  stage.addEventListener('touchcancel',()=>{touch=swipe=null;});
+  stage.addEventListener('touchend',e=>{
+   touch=e.touches.length?center(e.touches):null;
+   const start=swipe;swipe=null;
+   if(!start||touch||scale!==1)return;
+   const dx=e.changedTouches[0].clientX-start.clientX,dy=e.changedTouches[0].clientY-start.clientY;
+   if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.5){e.preventDefault();move(dx<0?1:-1);}
+  },{passive:false});
+  return {controls,setImage,dispose:()=>observer.disconnect()};
+ }
  function openViewer(photos,start,active,actions){
   viewer?.dialog.close();
   const dialog=element('dialog',undefined,'photo-viewer');
   dialog.setAttribute('aria-label',t('图片预览'));dialog.setAttribute('data-no-i18n','');
-  const header=element('div',undefined,'photo-header'),name=element('strong'),tools=element('div');
+  const header=element('div',undefined,'photo-header'),name=element('strong'),tools=element('div',undefined,'photo-tools');
   const count=element('span',undefined,'photo-count'),stage=element('div',undefined,'photo-stage');
   const status=element('div',undefined,'photo-status'),strip=element('div',undefined,'photo-strip');
   status.setAttribute('role','status');count.setAttribute('aria-live','polite');
   const close=control('close',t('关闭窗口'),()=>dialog.close());close.autofocus=true;
-  header.append(name,count,tools,close);
+  const zoom=photoZoom(stage,move),title=element('span',undefined,'photo-title');
+  title.append(name,count);header.append(title,zoom.controls,tools,close);
   dialog.append(header,stage,status);
-  let position=start,revision=0,objectUrl,swipe;
+  let position=start,revision=0,objectUrl;
   const multiple=photos.length>1;
   const valid=()=>dialog.open&&active()&&!photos.some(p=>removed.has(p.ref?.id));
   function release(){
@@ -273,18 +396,10 @@ const StarChatFiles=(()=>{
      e.preventDefault();move(e.key==='ArrowLeft'?-1:1);
     }
    };
-   stage.addEventListener('touchstart',e=>{swipe=e.touches.length===1?e.touches[0]:null;},{passive:true});
-   stage.addEventListener('touchcancel',()=>{swipe=null;});
-   stage.addEventListener('touchend',e=>{
-    if(!swipe||e.touches.length)return;
-    const dx=e.changedTouches[0].clientX-swipe.clientX,dy=e.changedTouches[0].clientY-swipe.clientY;
-    swipe=null;
-    if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.5){e.preventDefault();move(dx<0?1:-1);}
-   },{passive:false});
   }
   dialog.onclick=e=>{if(e.target===dialog||e.target===stage)dialog.close();};
   dialog.onclose=()=>{
-   release();dialog.remove();
+   zoom.dispose();release();dialog.remove();
    for(const p of photos)if(p.mini?.parentNode===strip)p.mini=null;
    if(viewer?.dialog===dialog)viewer=null;
   };
@@ -304,14 +419,14 @@ const StarChatFiles=(()=>{
    // Replacing a focused toolbar button must not send the next arrow key
    // to the page behind the dialog.
    if(tools.contains(document.activeElement))close.focus({preventScroll:true});
-   stage.replaceChildren();tools.replaceChildren();release();
+   zoom.setImage(null);stage.replaceChildren();tools.replaceChildren();release();
    report(t('正在加载图片…'));
    if(ref)actions(ref,tools,report);
    const image=element('img');image.alt=photo.name;image.draggable=false;
    image.onerror=()=>{if(current()){image.remove();report(t('无法预览这张图片。'));}};
    image.onload=()=>{
     if(!current())return;
-    image.width=image.naturalWidth*2;
+    zoom.setImage(image);
     report('');
     rememberPreview(photo,image);
    };

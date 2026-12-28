@@ -4,6 +4,81 @@ const {chromium}=require('playwright');
 const path=require('node:path'),assert=require('node:assert/strict');
 const web=path.resolve(__dirname,'../src/main/webapp'),catalog=require('../src/main/resources/catalog.json');
 const origin='http://127.0.0.1:34132';
+async function checkPhotoZoom(page,viewer,screenshot,name){
+ const stage=viewer.locator('.photo-stage'),img=stage.locator('img'),reset=viewer.locator('.photo-reset');
+ const percent=async value=>assert.equal(await reset.textContent(),value+'%');
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1,'Expected '+a+' to be close to '+b);
+ await page.waitForFunction(()=>document.querySelector('.photo-reset')?.disabled===false);
+ const base=await img.boundingBox(),frame=await stage.boundingBox();
+ const cx=Math.round(base.x+base.width/2),cy=Math.round(base.y+base.height/2);
+ const viewport=()=>page.evaluate(()=>[visualViewport.scale,scrollX,scrollY]);
+ const before=await viewport();
+ await percent(100);
+ await page.mouse.move(cx,cy);
+ await page.mouse.wheel(0,-120);
+ await page.waitForFunction(()=>parseInt(document.querySelector('.photo-reset').textContent)>100);
+ assert.ok((await img.boundingBox()).width>base.width);
+ await page.mouse.wheel(0,600);
+ await page.waitForFunction(()=>document.querySelector('.photo-reset').textContent==='100%');
+ assert.ok(await viewer.locator('.photo-minus').isDisabled());
+
+ // Chromium trackpad pinch. The point at the cursor should stay put.
+ const pinch=async factor=>stage.evaluate((el,[factor,clientX,clientY])=>
+  !el.dispatchEvent(new WheelEvent('wheel',{deltaY:-100*Math.log(factor),ctrlKey:true,
+   clientX,clientY,bubbles:true,cancelable:true})),[factor,cx+15,cy+20]);
+ assert.ok(await pinch(4));
+ await percent(400);
+ const enlarged=await img.boundingBox();
+ near(enlarged.width,base.width*4);
+ near(cx+15-enlarged.x,4*(cx+15-base.x));
+ near(cy+20-enlarged.y,4*(cy+20-base.y));
+ await page.mouse.down();
+ await page.mouse.move(cx+43,cy-32,{steps:5});
+ const moved=await img.boundingBox();
+ near(moved.x,enlarged.x+43);near(moved.y,enlarged.y-32);
+ await screenshot(name+'-zoom');
+ await page.mouse.move(1,1,{steps:5});
+ await page.mouse.up();
+ const edge=await img.boundingBox();
+ assert.ok(edge.x+edge.width>=frame.x+frame.width-1&&edge.y+edge.height>=frame.y+frame.height-1);
+ assert.equal(await viewer.locator('.dragging').count(),0);
+ assert.ok(await pinch(4));
+ await percent(800);
+ assert.ok(await viewer.locator('.photo-plus').isDisabled());
+ await reset.click();
+ assert.deepEqual(await img.boundingBox(),base);
+ await viewer.locator('.photo-plus').click();await percent(125);
+ await viewer.locator('.photo-minus').click();await percent(100);
+ await page.mouse.dblclick(cx,cy);await percent(200);
+ await page.mouse.down();await page.mouse.move(cx,1,{steps:4});await page.mouse.up();
+ const bottom=await img.boundingBox();
+ near(bottom.y+bottom.height,frame.y+frame.height);
+ await page.mouse.dblclick(cx,cy);await percent(100);
+
+ // Safari sends cumulative gesture scales. Two updates must not compound.
+ const canceled=await stage.evaluate((el,[clientX,clientY])=>{
+  const gesture=(type,scale)=>!el.dispatchEvent(Object.assign(new Event(type,{cancelable:true,bubbles:true}),
+   {scale,clientX,clientY}));
+  return [gesture('gesturestart',1),gesture('gesturechange',1.5),gesture('gesturechange',2),gesture('gestureend',2)];
+ },[cx,cy]);
+ assert.deepEqual(canceled,[true,true,true,true]);
+ await percent(200);await reset.click();
+ // Releasing one finger after a pinch and then dragging must not switch photos.
+ await stage.evaluate((el,[x,y])=>{
+  const point=(identifier,dx)=>new Touch({identifier,target:el,clientX:x+dx,clientY:y});
+  const fire=(type,touches,changedTouches=touches)=>el.dispatchEvent(
+   new TouchEvent(type,{touches,changedTouches,bubbles:true,cancelable:true}));
+  fire('touchstart',[point(1,-30)]);
+  fire('touchstart',[point(1,-30),point(2,30)]);
+  fire('touchmove',[point(1,-60),point(2,60)]);
+  fire('touchend',[point(1,-60)],[point(2,60)]);
+  fire('touchmove',[point(1,50)]);
+  fire('touchend',[],[point(1,50)]);
+ },[cx,cy]);
+ await percent(200);
+ assert.equal(await viewer.locator('.photo-count').textContent(),'3 / 20');
+ assert.deepEqual(await viewport(),before);
+}
 async function check(browser,width){
  const page=await browser.newPage({viewport:{width,height:850},permissions:['clipboard-read','clipboard-write']});
  const errors=[],requests=[];
@@ -55,8 +130,10 @@ async function check(browser,width){
     assert.ok(prev.y>=stage.y+stage.height);
    }
    await screenshot(name);
+   await checkPhotoZoom(page,viewer,screenshot,name);
    await viewer.locator('.photo-next').click();
    await checkCurrent(3);
+   assert.equal(await viewer.locator('.photo-reset').textContent(),'100%');
    await page.keyboard.press('ArrowLeft');
    await checkCurrent(2);
    await viewer.locator('.photo-strip button').last().click();
@@ -260,6 +337,8 @@ async function check(browser,width){
   assert.equal(await viewer.locator('.photo-header strong').textContent(),'solo.png');
   await page.keyboard.press('ArrowRight');
   await checkPhoto(20,1);
+  await viewer.locator('.photo-plus').click();
+  assert.equal(await viewer.locator('.photo-reset').textContent(),'125%');
   const download=page.waitForEvent('download');
   await viewer.locator('.photo-save').click();
   assert.equal((await download).suggestedFilename(),'solo.png');
@@ -377,6 +456,8 @@ async function check(browser,width){
   await page.waitForFunction(()=>galleryActions.length===4);
   await page.evaluate(()=>resumePhoto());
   await viewer.locator('.photo-stage img').evaluate(el=>el.decode());
+  await viewer.locator('.photo-plus').click();
+  assert.equal(await viewer.locator('.photo-reset').textContent(),'125%');
   const url=await viewer.locator('.photo-stage img').getAttribute('src');
   assert.match(url,/^blob:/);
   await tiles.last().locator('img').waitFor();
@@ -400,7 +481,7 @@ async function check(browser,width){
   await viewer.waitFor({state:'detached'});
   assert.equal(requests.length,1);
   assert.deepEqual(errors,[]);
-  console.log('Passed attachments, draft and sent galleries, swipe, keyboard, guest reload, cloud history, owner changes, 20/21 images and 500 MB boundary at width',width);
+  console.log('Passed attachments, draft and sent galleries, zoom, pan, swipe, keyboard, guest reload, cloud history, owner changes, 20/21 images and 500 MB boundary at width',width);
  }catch(e){console.error(errors,await page.locator('#error').textContent());throw e;}
  finally{reply();await page.close();}
 }
