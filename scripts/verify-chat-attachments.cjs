@@ -7,14 +7,16 @@ const origin='http://127.0.0.1:34132';
 async function check(browser,width){
  const page=await browser.newPage({viewport:{width,height:850},permissions:['clipboard-read','clipboard-write']});
  const errors=[],requests=[];
+ let reply;
+ const responseGate=new Promise(resolve=>{reply=resolve;});
  page.on('pageerror',err=>errors.push(err.message));
  page.setDefaultTimeout(9000);
- await page.route('**/*',route=>{
+ await page.route('**/*',async route=>{
   const url=new URL(route.request().url());
   if(url.origin!==origin)return route.abort();
   if(!url.pathname.startsWith('/api/'))return route.fulfill({path:path.join(web,url.pathname==='/'?'index.html':url.pathname)});
   const input=JSON.parse(route.request().postData()||'{}');
-  if(url.pathname==='/api/run')requests.push(input);
+  if(url.pathname==='/api/run'){requests.push(input);await responseGate;}
   const json={
    '/api/catalog':catalog,'/api/server':{serverId:1},'/api/cluster-health':{status:'ready'},'/api/account':{signedIn:false},
    '/api/guest-session':input.action==='get'?{keys:{openai:'local-fixture'}}:{state:'COMMITTED',action:input.action,transactionId:input.tx,operationId:crypto.randomUUID()},
@@ -88,13 +90,79 @@ async function check(browser,width){
   assert.match(await page.locator('#error').textContent(),/20/);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.equal(requests.length,0);
+  await page.waitForFunction(()=>StarStore.loadPending().length===23);
+  // Keep file reading and the network response pending independently. A check
+  // after a fast successful response alone misses stale composer thumbnails.
+  await page.evaluate(()=>{
+   const read=readInputFiles;
+   readInputFiles=async(...args)=>{
+    readInputFiles=read;
+    await new Promise(resolve=>{window.continueReading=resolve;});
+    return read(...args);
+   };
+  });
   await page.locator('#send').click();
+  await page.waitForFunction(()=>typeof window.continueReading==='function');
+  assert.equal(await list.count(),0,'Attachments must leave the composer on submit');
+  assert.equal(await page.evaluate(()=>$('inputFile').files.length),0);
+  assert.equal(await page.locator('#chatAttachments').isHidden(),true);
+  const dispatched=page.waitForRequest(request=>request.url()===origin+'/api/run');
+  await page.evaluate(()=>window.continueReading());
+  await dispatched;
+  assert.equal(await list.count(),0,'No draft thumbnails while waiting for the model');
+  assert.equal(await page.evaluate(()=>current.messages.at(-2).images.length),20);
+  assert.equal(await page.locator('.message.user .chat-file').count(),23);
+  await prompt.fill('Next draft');
+  reply();
   await page.getByText('Test complete.',{exact:true}).waitFor();
+  await page.waitForFunction(()=>!busy);
+  assert.equal(await prompt.inputValue(),'Next draft');
   assert.equal(requests.length,1);
   const turn=requests[0].messages.at(-1);
   assert.equal(turn.images.length,20);assert.equal(turn.documents.length,2);
   assert.match(turn.content,/archive.bin/);assert.match(turn.content,/not available/);
   assert.equal(await list.count(),0);
+  assert.equal(await page.evaluate(()=>StarStore.loadPending().length),0);
+  // Simulate a signed-in user with one borrowed photo and one local file.
+  // A failed upload must restore the selection and its library ownership.
+  await page.evaluate(async()=>{
+   await StarStore.flushConfirmed();
+   accountEmail='upload@example.invalid';
+   window.borrowed=crypto.randomUUID();
+   const original=new File([testPhoto],'library.png',{type:'image/png'});
+   librarySelection.set(original,borrowed);
+   StarAttachments.append([original,new File(['payload'],'retry.txt',{type:'text/plain'})]);
+   window.attempts=[];
+   const upload=StarAttachments.upload;
+   StarAttachments.upload=async file=>{
+    attempts.push(file.name);
+    StarAttachments.upload=upload;
+    throw Error('Synthetic upload failure');
+   };
+  });
+  await prompt.press('Enter');
+  await page.waitForFunction(()=>!busy&&$('error').textContent.includes('Synthetic upload failure'));
+  assert.deepEqual(await page.evaluate(()=>attempts),['retry.txt']);
+  assert.equal(await list.count(),2);
+  assert.equal(await page.evaluate(()=>librarySelection.get($('inputFile').files[0])===borrowed),true);
+  assert.equal(await prompt.inputValue(),'Next draft');
+  assert.equal(requests.length,1);
+  await page.evaluate(()=>{StarAttachments.replace([]);accountEmail='';});
+  // An image-only message also leaves the draft immediately and stays in the
+  // submitted message if a provider request fails after dispatch.
+  await prompt.fill('');
+  await page.evaluate(()=>{
+   StarAttachments.append([new File([testPhoto],'solo.png',{type:'image/png'})]);
+   StarProviderOperations.requestPrepared=async()=>{
+    window.failedAfterDispatch=true;
+    throw Error('Synthetic response failure');
+   };
+  });
+  await page.locator('#send').click();
+  await page.waitForFunction(()=>window.failedAfterDispatch&&!busy);
+  assert.equal(await list.count(),0);
+  assert.equal(await page.evaluate(()=>$('inputFile').files.length),0);
+  assert.deepEqual(await page.evaluate(()=>current.messages.at(-2).fileNames),['solo.png']);
   await page.evaluate(()=>{
    const huge=new Blob([new Uint8Array(1_000_000)]);
    const exact=new File(Array(500).fill(huge),'exact.dmg');
@@ -132,9 +200,9 @@ async function check(browser,width){
   }
   await remove.first().click();
   assert.deepEqual(errors,[]);
-  console.log('Passed clipboard, drag/drop, picker, removal, text expansion, mixed send, 20/21 images and 500 MB boundary at width',width);
+  console.log('Passed paste, drop, picker, expansion, immediate clearing, library reuse, upload and reply failures, 20/21 images and 500 MB boundary at width',width);
  }catch(e){console.error(errors,await page.locator('#error').textContent());throw e;}
- finally{await page.close();}
+ finally{reply();await page.close();}
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM});

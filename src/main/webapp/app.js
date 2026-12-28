@@ -581,8 +581,11 @@ $('chatForm').addEventListener('submit', async event => {
     showError(t("请选择模型，并填写对应服务商的 API Key。")); openSetup(); return;
   }
   if (current.messages.length > 998) { showError(t("当前对话已达到长度限制，请新建对话。")); return; }
-  const p = providers.find(p => p.id === $('provider').value), requestAccount=accountEmail,requestChat=current,requestAccountRevision=accountIdentityRevision,requestApiKey=$('apiKey').value.trim(),requestFiles=[...$('inputFile').files];
-  if(expanded)requestFiles.push(StarAttachments.textFile($('prompt').value));
+  const p = providers.find(p => p.id === $('provider').value), requestAccount=accountEmail,requestChat=current,requestAccountRevision=accountIdentityRevision,requestApiKey=$('apiKey').value.trim();
+  // Keep the request independent of the next draft. Rendering an empty composer
+  // also releases thumbnail URLs and removes the composer's library mappings.
+  const draftFiles=[...$('inputFile').files], submittedLibrary=new Map(librarySelection);
+  const requestFiles=expanded?[...draftFiles,StarAttachments.textFile($('prompt').value)]:draftFiles;
   const memoryInput=typeof memoryDirectInput!=='undefined'&&memoryDirectInput&&typeof memoryTrackedValue!=='undefined'&&$('prompt').value===memoryTrackedValue&&requestFiles.length===0?text:null;
   function requireRequestOwner(){if(accountEmail!==requestAccount||current!==requestChat||accountIdentityRevision!==requestAccountRevision)throw Error('账户、模型或对话已更改，原请求尚未发送。');}
   let model = selectedModel().id;
@@ -603,7 +606,24 @@ $('chatForm').addEventListener('submit', async event => {
   function closeTextRun(){
     if(textRun){clearTimeout(textRun.stopTimeout);if(activeTextReply===textRun)activeTextReply=null;}
   }
+  function cancelBeforeSend(message){
+    closeTextRun();
+    const sameDraft=accountEmail===requestAccount&&accountIdentityRevision===requestAccountRevision&&current===requestChat;
+    if(sameDraft){
+      if(textRun&&!$('prompt').value)$('prompt').value=sentDraft;
+      if(draftFiles.length&&!$('inputFile').files.length){
+        for(const file of draftFiles)if(submittedLibrary.has(file))librarySelection.set(file,submittedLibrary.get(file));
+        StarAttachments.replace(draftFiles);
+      }
+    }
+    setBusy(false);
+    if(!textRun?.stopping)showError(sameDraft?message:t('账户、模型或对话已更改，原请求尚未发送。'));
+  }
+  // The explicit pre-dispatch save owns this turn. A queued draft autosave
+  // could otherwise start another guest write while prepare() waits for storage.
+  if(typeof historySaveTimer!=='undefined')clearTimeout(historySaveTimer);
   if(textRun){activeTextReply=textRun;$('prompt').value='';if(typeof resetMemoryInputTracking==='function')resetMemoryInputTracking();requestChat.draft='';}
+  $('inputFile').value='';
   setBusy(true);
   if(textRun)$('busyStatus').textContent=t('正在连接模型，回复将逐步显示…');
   if(imageEdit)$('busyStatus').textContent=t('正在准备参考图片…');
@@ -633,8 +653,8 @@ $('chatForm').addEventListener('submit', async event => {
         if(prepared.wasResized)editInputWarning=t('参考图片已缩小以满足编辑输入大小限制。');else if(prepared.wasConverted)editInputWarning=t('参考图片已转换格式以满足编辑输入大小限制。');
       }finally{StarProviderMedia.release(loaded);if(legacyUrl)URL.revokeObjectURL(legacyUrl);}
     }
-  } catch(error) {closeTextRun();if(textRun&&!$('prompt').value)$('prompt').value=sentDraft;setBusy(false);if(!textRun?.stopping)showError(error.message);return;}
-  if(['transcription','audiofx'].includes(task)&&!file){setBusy(false);showError(t("请上传音频文件。"));return;}
+  } catch(error) {return cancelBeforeSend(error.message);}
+  if(['transcription','audiofx'].includes(task)&&!file)return cancelBeforeSend(t("请上传音频文件。"));
   const options={};
   if (!current.messages.length) current.title = text.slice(0, 20);
   const images=task==='chat'?files.filter(data=>data.startsWith('data:image/')):imageEdit?files:[];
@@ -685,7 +705,7 @@ $('chatForm').addEventListener('submit', async event => {
   }else if(imageEdit){
     imagePrompt=`Edit the supplied image according to the latest request. Preserve other details unless asked to change them.\n${priorPrompts.length?'Earlier requests:\n'+priorPrompts.join('\n')+'\n':''}Latest request: ${text}`;
   }
-  if(task==='image'&&imagePrompt.length>30000){setBusy(false);showError(t('图片描述及上下文过长，请缩短修改要求后重试。'));return;}
+  if(task==='image'&&imagePrompt.length>30000)return cancelBeforeSend(t('图片描述及上下文过长，请缩短修改要求后重试。'));
   let operation;
   let memoryToken=null;
   try{
@@ -710,18 +730,17 @@ $('chatForm').addEventListener('submit', async event => {
         }
       }
     }
-    operation=await StarProviderOperations.prepare('run',{provider:p.id,model,task,stream:task==='chat',system,effort,chatMode:chatModeChoice,prompt:imagePrompt,options,parameters:{},files:task==='image'&&!imageEdit?files:undefined,imageEdit:imageEdit||undefined,voice:$('voice')?.value||'',file:imageEdit?file:['chat','image'].includes(task)?'':file||'',fileFormat:$('inputFile').files[0]?.name.split('.').pop().toLowerCase(),documents:task==='image'?[]:$('documents').value.split('\n').filter(s=>s.trim()),question:task==='image'?'':$('question').value,apiKey:requestApiKey,expectedEmail:requestAccount,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',webSearch:task==='chat'&&$('webSearch').checked&&webSearchSupported(),messages});
+    operation=await StarProviderOperations.prepare('run',{provider:p.id,model,task,stream:task==='chat',system,effort,chatMode:chatModeChoice,prompt:imagePrompt,options,parameters:{},files:task==='image'&&!imageEdit?files:undefined,imageEdit:imageEdit||undefined,voice:$('voice')?.value||'',file:imageEdit?file:['chat','image'].includes(task)?'':file||'',fileFormat:draftFiles[0]?.name.split('.').pop().toLowerCase(),documents:task==='image'?[]:$('documents').value.split('\n').filter(s=>s.trim()),question:task==='image'?'':$('question').value,apiKey:requestApiKey,expectedEmail:requestAccount,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',webSearch:task==='chat'&&$('webSearch').checked&&webSearchSupported(),messages});
     requireRequestOwner();checkStop();
     if(requestAccount&&files.length){
-      userMessage.borrowedFileIds=requestFiles.map(f=>librarySelection.get(f)).filter(Boolean);
+      userMessage.borrowedFileIds=requestFiles.map(f=>submittedLibrary.get(f)).filter(Boolean);
       userMessage.fileNames=requestFiles.map(f=>f.name);
-      userMessage.fileIds=await uploadSubmittedFiles(requestFiles,requestAccount,()=>{requireRequestOwner();checkStop();return true;});
+      userMessage.fileIds=await uploadSubmittedFiles(requestFiles,requestAccount,()=>{requireRequestOwner();checkStop();return true;},submittedLibrary);
     }
     requireRequestOwner();checkStop();
   }catch(error){
     if(operation)StarProviderOperations.discardUnsent(operation);
-    closeTextRun();if(textRun&&!$('prompt').value&&accountEmail===requestAccount&&current===requestChat)$('prompt').value=sentDraft;
-    setBusy(false);if(!textRun?.stopping)showError(error.message);return;
+    return cancelBeforeSend(error.message);
   }
   StarStore.savePending(null);
   requestChat.messages.push(userMessage);
@@ -777,7 +796,6 @@ $('chatForm').addEventListener('submit', async event => {
     if(memoryToken&&!answer.stopped&&typeof StarMemory!=='undefined')StarMemory.rememberSemantic(memoryToken).catch(()=>{});
     if(current===requestChat)await displayGeneratedPreview(answer,requestChat,requestAccount);requireRequestOwner();
     if(!answer.imageSaveFailed){StarProviderOperations.acknowledge(operation.id);providerRetries.delete(operation.id);}
-    $('inputFile').value='';renderChatAttachments();StarStore.savePending(null);
     $('busyStatus').textContent=t("正在显示回复…");await reveal.finish();requireRequestOwner();
   }catch(error){
     clearTimeout(timeout);

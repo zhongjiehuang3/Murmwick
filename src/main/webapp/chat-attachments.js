@@ -229,8 +229,9 @@ const StarAttachments=(()=>{
     const img=element('img');img.alt=file.name;img.draggable=false;img.decoding='async';
     chip.classList.add('attachment-photo');
     img.onerror=()=>{
+     if(!chip.isConnected||previews.get(file)!==img.src)return;
      unreadable.add(file);img.remove();chip.classList.remove('attachment-photo');
-     if(chat&&chip.isConnected){
+     if(chat){
       notes.add(t('仅附加原件，模型无法读取内容：{0}',file.name));
       renderNotes();
      }

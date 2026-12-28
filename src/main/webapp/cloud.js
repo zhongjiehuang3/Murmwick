@@ -139,13 +139,13 @@ function cleanMessage(m){return {role:m.role,content:m.content||'',memorySource:
 function chatData(c){return {draft:c.draft||'',messages:c.messages.filter(m=>typeof m.content==='string'&&(m.content||/^[0-9a-f-]{36}$/.test(m.providerOperationId||''))).map(cleanMessage)};}
 async function cloudUpload(data,name){const comma=data.indexOf(','),mime=data.slice(5,comma).split(';')[0],encoded=data.slice(comma+1);if(comma<0||!data.startsWith('data:')||!data.slice(0,comma).endsWith(';base64'))throw Error(t('不支持的文件'));return (await workspaceRequest({action:'upload',name,mime,data:encoded})).id;}
 async function readCloudFile(id){const f=await workspaceRequest({action:'readFile',id});return {...f,url:`data:${f.mime};base64,${f.data}`};}
-async function uploadSubmittedFiles(files,expectedEmail=accountEmail,active=()=>true){
+async function uploadSubmittedFiles(files,expectedEmail=accountEmail,active=()=>true,selected=librarySelection){
  const epoch=accountIdentityRevision;
  function check(){workspaceOwner(expectedEmail,epoch);if(!active())throw Error('The original file conversation changed.');}
  const ids=[];
  for(const file of files){
   check();
-  const id=librarySelection.get(file)||await StarAttachments.upload(file,expectedEmail,epoch,check,
+  const id=selected.get(file)||await StarAttachments.upload(file,expectedEmail,epoch,check,
    message=>{check();$('busyStatus').textContent=message;});
   check();ids.push(id);
  }
