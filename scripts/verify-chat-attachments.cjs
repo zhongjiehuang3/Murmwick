@@ -7,7 +7,7 @@ const origin='http://127.0.0.1:34132';
 async function check(browser,width){
  const page=await browser.newPage({viewport:{width,height:850},permissions:['clipboard-read','clipboard-write']});
  const errors=[],requests=[];
- let reply;
+ let reply,restoredHistory;
  const responseGate=new Promise(resolve=>{reply=resolve;});
  page.on('pageerror',err=>errors.push(err.message));
  page.setDefaultTimeout(9000);
@@ -19,7 +19,7 @@ async function check(browser,width){
   if(url.pathname==='/api/run'){requests.push(input);await responseGate;}
   const json={
    '/api/catalog':catalog,'/api/server':{serverId:1},'/api/cluster-health':{status:'ready'},'/api/account':{signedIn:false},
-   '/api/guest-session':input.action==='get'?{keys:{openai:'local-fixture'}}:{state:'COMMITTED',action:input.action,transactionId:input.tx,operationId:crypto.randomUUID()},
+   '/api/guest-session':input.action==='get'?{keys:{openai:'local-fixture'},history:restoredHistory}:{state:'COMMITTED',action:input.action,transactionId:input.tx,operationId:crypto.randomUUID()},
    '/api/run':{operationState:'COMPLETED',operationId:input.operationId,durability:'single',text:'Test complete.'},
    '/api/provider-operation':{operationState:'COMPLETED',operationId:input.operationId,durability:'single'}
   }[url.pathname]||{};
@@ -81,9 +81,16 @@ async function check(browser,width){
   assert.deepEqual(await page.evaluate(()=>[...$('inputFile').files].slice(1).map(f=>f.name)),['report.md','archive.bin','readme.txt']);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.MURMWICK_SCREENSHOTS)await page.screenshot({path:path.join(process.env.MURMWICK_SCREENSHOTS,'files-'+width+'.png')});
-  await page.evaluate(()=>{
+  await page.evaluate(async()=>{
    const dt=new DataTransfer();
-   for(let i=0;i<20;i++)dt.items.add(new File([testPhoto],i+'.png',{type:'image/png'}));
+   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+   for(let i=0;i<20;i++){
+    canvas.width=i%2?360:580;canvas.height=i%2?520:320;
+    ctx.fillStyle='hsl('+(i*25)+' 30% 45%)';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='white';ctx.font='46px sans-serif';ctx.textAlign='center';
+    ctx.fillText(i+2,canvas.width/2,canvas.height/2+16);
+    dt.items.add(new File([await new Promise(resolve=>canvas.toBlob(resolve))],i+'.png',{type:'image/png'}));
+   }
    $('prompt').dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));
   });
   assert.equal(await page.locator('.attachment-photo').count(),20);
@@ -111,7 +118,55 @@ async function check(browser,width){
   await dispatched;
   assert.equal(await list.count(),0,'No draft thumbnails while waiting for the model');
   assert.equal(await page.evaluate(()=>current.messages.at(-2).images.length),20);
-  assert.equal(await page.locator('.message.user .chat-file').count(),23);
+  const tiles=page.locator('.message.user .sent-photos .sent-photo'),viewer=page.locator('dialog.photo-viewer');
+  const screenshot=async name=>{
+   if(process.env.MURMWICK_SCREENSHOTS)await page.screenshot({path:path.join(process.env.MURMWICK_SCREENSHOTS,name+'-'+width+'.png')});
+  };
+  const checkPhoto=async(index,total=20)=>{
+   const img=viewer.locator('.photo-stage img');
+   await img.evaluate(el=>el.decode());
+   assert.equal(await viewer.locator('.photo-count').textContent(),total>1?(index+1)+' / '+total:'');
+   assert.ok(await img.getAttribute('src')===await tiles.nth(index).locator('img').getAttribute('src'),'Incorrect photo at index '+index);
+  };
+  assert.equal(await tiles.count(),20);
+  assert.equal(await page.locator('.message.user .generated-media').count(),0);
+  assert.equal(await page.locator('.message.user .chat-file').count(),3);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await tiles.first().scrollIntoViewIfNeeded();
+  await screenshot('sent');
+  await tiles.nth(2).click();
+  await checkPhoto(2);
+  const prev=await viewer.locator('.photo-prev').boundingBox(),next=await viewer.locator('.photo-next').boundingBox();
+  assert.ok(prev.x<width/4&&next.x>width*0.75&&prev.y===next.y);
+  if(width<600){
+   const stage=await viewer.locator('.photo-stage').boundingBox();
+   assert.ok(prev.y>=stage.y+stage.height);
+  }
+  await screenshot('preview');
+  await viewer.locator('.photo-next').click();
+  await checkPhoto(3);
+  await page.keyboard.press('ArrowLeft');
+  await checkPhoto(2);
+  await viewer.locator('.photo-strip button').last().click();
+  await checkPhoto(19);
+  await page.keyboard.press('ArrowRight');
+  await checkPhoto(0);
+  await viewer.locator('.photo-prev').click();
+  await checkPhoto(19);
+  const swipe=async(dx,dy=0)=>viewer.locator('.photo-stage').evaluate((el,[dx,dy])=>{
+   const touch=(x,y)=>new Touch({identifier:1,target:el,clientX:x,clientY:y});
+   el.dispatchEvent(new TouchEvent('touchstart',{touches:[touch(160,220)],bubbles:true}));
+   el.dispatchEvent(new TouchEvent('touchend',{changedTouches:[touch(160+dx,220+dy)],bubbles:true,cancelable:true}));
+  },[dx,dy]);
+  await swipe(-95);
+  await checkPhoto(0);
+  await swipe(80,134);
+  await checkPhoto(0);
+  await swipe(100);
+  await checkPhoto(19);
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({state:'detached'});
+  assert.equal(await tiles.nth(2).evaluate(el=>el===document.activeElement),true);
   await prompt.fill('Next draft');
   reply();
   await page.getByText('Test complete.',{exact:true}).waitFor();
@@ -163,6 +218,18 @@ async function check(browser,width){
   assert.equal(await list.count(),0);
   assert.equal(await page.evaluate(()=>$('inputFile').files.length),0);
   assert.deepEqual(await page.evaluate(()=>current.messages.at(-2).fileNames),['solo.png']);
+  assert.equal(await tiles.count(),21);
+  await screenshot('single');
+  await tiles.last().click();
+  assert.equal(await viewer.locator('.photo-prev,.photo-next,.photo-strip').count(),0);
+  assert.equal(await viewer.locator('.photo-header strong').textContent(),'solo.png');
+  await page.keyboard.press('ArrowRight');
+  await checkPhoto(20,1);
+  const download=page.waitForEvent('download');
+  await viewer.locator('.photo-save').click();
+  assert.equal((await download).suggestedFilename(),'solo.png');
+  await viewer.locator('.photo-close').click();
+  await viewer.waitFor({state:'detached'});
   await page.evaluate(()=>{
    const huge=new Blob([new Uint8Array(1_000_000)]);
    const exact=new File(Array(500).fill(huge),'exact.dmg');
@@ -199,8 +266,91 @@ async function check(browser,width){
    console.log('Full 500 MB hashed and submitted to 239 bounded, simulated HTTP requests.');
   }
   await remove.first().click();
+  // Reopen a tab-scoped snapshot without access to the original File objects.
+  restoredHistory=await page.evaluate(()=>StarStore.snapshot([{...current,messages:current.messages.slice(0,2)}],current.id,true));
+  await page.reload();
+  await tiles.first().waitFor();
+  assert.equal(await tiles.count(),20);
+  await tiles.nth(3).click();
+  await checkPhoto(3);
+  await viewer.locator('.photo-stage').click({position:{x:6,y:6}});
+  await viewer.waitFor({state:'detached'});
+
+  // Simulate a signed-in chat with duplicate names, a document, a missing
+  // image and a large original. Never fetch the latter on chat activation.
+  const account=await page.evaluate(async()=>{
+   const [first,last]=current.messages[0].images;
+   const fileIds=Array.from({length:5},()=>crypto.randomUUID());
+   const message={role:'user',content:'Screenshots',imageSlots:[0,2,3,4],imageCount:4,fileIds,
+    fileSizes:[12000,1024,3000,500000000,11500],fileNames:['shot.png','report.txt','missing.png','large.png','shot.png']};
+   const chat={id:crypto.randomUUID(),title:'Saved',messages:[message]};
+   const reads=[];
+   accountEmail='gallery@example.invalid';
+   readCloudFile=async id=>{
+    const i=fileIds.indexOf(id);reads.push(i);
+    if(i!==0&&i!==4)throw Error('Not available');
+    return {mime:'image/png',url:i===0?first:last};
+   };
+   window.galleryActions=[];
+   StarAttachments.storedFile=async(id,size,active)=>{
+    const i=fileIds.indexOf(id);
+    galleryActions.push(['read',i]);
+    if(i===3)await new Promise(resolve=>{window.resumePhoto=resolve;});
+    return new File([Uint8Array.from(atob(last.split(',')[1]),s=>s.charCodeAt(0))],message.fileNames[i],{type:'image/png'});
+   };
+   workspaceRequest=async request=>{galleryActions.push([request.action,fileIds.indexOf(request.id)]);return {};};
+   const saved=JSON.stringify(chatData(chat));
+   await hydrateChat(chat);
+   chats=[chat];activateChat(chat);
+   return {reads,unchanged:saved===JSON.stringify(chatData(chat)),count:message.images.length};
+  });
+  assert.deepEqual(account,{reads:[0,2,4],unchanged:true,count:2});
+  assert.equal(await tiles.count(),4);
+  assert.deepEqual(await page.locator('.message.user .chat-file strong').allTextContents(),['report.txt']);
+  await tiles.last().click();
+  await checkPhoto(3,4);
+  const originalDownload=page.waitForEvent('download');
+  await viewer.locator('.photo-save').click();
+  assert.equal((await originalDownload).suggestedFilename(),'shot.png');
+  assert.deepEqual(await page.evaluate(()=>galleryActions),[['read',4]]);
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(()=>typeof window.resumePhoto==='function');
+  await page.keyboard.press('ArrowRight');
+  await page.evaluate(()=>resumePhoto());
+  await checkPhoto(3,4);
+  page.once('dialog',d=>d.accept());
+  await viewer.locator('.photo-trash').click();
+  await viewer.waitFor({state:'detached'});
+  await page.waitForFunction(()=>document.querySelectorAll('.sent-photos .sent-photo').length===3);
+  assert.deepEqual(await page.evaluate(()=>galleryActions),[['read',4],['read',3],['trashFile',4]]);
+  await tiles.last().click();
+  await page.waitForFunction(()=>galleryActions.length===4);
+  await page.evaluate(()=>resumePhoto());
+  await viewer.locator('.photo-stage img').evaluate(el=>el.decode());
+  const url=await viewer.locator('.photo-stage img').getAttribute('src');
+  assert.match(url,/^blob:/);
+  await tiles.last().locator('img').waitFor();
+  await page.evaluate(()=>document.dispatchEvent(new CustomEvent('murmwick:account-changed')));
+  await viewer.waitFor({state:'detached'});
+  assert.equal(await page.evaluate(url=>fetch(url).then(()=>true,()=>false),url),false);
+  // A second small image may be outside the model history budget. Its tile
+  // should still load when visible, without changing the model input.
+  await page.evaluate(async()=>{
+   const first=current.messages[0],message={...first,fileIds:[first.fileIds[0],first.fileIds[4]],imageSlots:[0,1],
+    fileNames:['a.png','b.png'],fileSizes:[3700000,1600000],imageCount:2,attachmentOmitted:false};
+   const chat={id:crypto.randomUUID(),title:'Deferred',messages:[message]};
+   await hydrateChat(chat);
+   chats.unshift(chat);activateChat(chat);
+  });
+  await tiles.nth(1).locator('img').waitFor();
+  assert.equal(await page.evaluate(()=>current.messages[0].images.length),1);
+  await tiles.first().click();
+  await checkPhoto(0,2);
+  await page.evaluate(()=>newChat());
+  await viewer.waitFor({state:'detached'});
+  assert.equal(requests.length,1);
   assert.deepEqual(errors,[]);
-  console.log('Passed paste, drop, picker, expansion, immediate clearing, library reuse, upload and reply failures, 20/21 images and 500 MB boundary at width',width);
+  console.log('Passed attachments, gallery, swipe, keyboard, guest reload, cloud history, owner changes, 20/21 images and 500 MB boundary at width',width);
  }catch(e){console.error(errors,await page.locator('#error').textContent());throw e;}
  finally{reply();await page.close();}
 }

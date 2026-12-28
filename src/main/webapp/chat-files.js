@@ -102,30 +102,249 @@ const StarChatFiles=(()=>{
   link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
  }
  const removed=new Set();
- if(typeof document!=='undefined')document.addEventListener('murmwick:account-changed',()=>removed.clear());
+ let viewer;
+ if(typeof document!=='undefined')document.addEventListener('murmwick:account-changed',()=>{
+  viewer?.dialog.close();
+  removed.clear();
+ });
+ function checkViewer(){
+  if(viewer&&!viewer.active())viewer.dialog.close();
+ }
  function mark(ids,missing){
   for(const id of ids)missing?removed.add(id):removed.delete(id);
+  checkViewer();
   for(const m of current?.messages||[])messageViews.delete(m);
   queueRender();
  }
+ // Inline model copies and library originals are separate. A photo belongs to
+ // its position in the submitted files, even when two files share a name.
+ const raster=/^data:image\/(?:jpeg|png|webp|gif|avif|bmp);base64,/i;
+ function sentPhotos(message,files){
+  if(message.role!=='user')return [];
+  const slots=message.imageSlots,loaded=message.loadedFileSlots;
+  const images=message.images?.length?message.images:message.image?[message.image]:[];
+  const bySlot=new Map();
+  for(const [index,url] of [...images,...(message.attachments||[])].entries()){
+   if(typeof url!=='string'||!raster.test(url))continue;
+   const slot=loaded?.[index]??slots?.[index]??index;
+   bySlot.set(slot,url);
+  }
+  // The chat reader deliberately skips large originals. Offer an explicit
+  // load in their place without adding a new image to the next model turn.
+  if(loaded&&slots)for(const i of slots){
+   if(Number.isInteger(i)&&files[i]?.id&&!bySlot.has(i))bySlot.set(i,null);
+  }
+  const photos=[];
+  for(const [i,url] of [...bySlot].sort(([a],[b])=>a-b)){
+   const ref=files[i];
+   if(ref?.id&&(!uuid.test(ref.id)||removed.has(ref.id)))continue;
+   if(!url&&!ref?.id)continue;
+   if(ref)ref.photo=true;
+   photos.push({ref,url,name:ref?.name||message.fileNames?.[i]||t('图片 {0}',photos.length+1),
+    deferred:!url&&!message.attachmentOmitted&&ref.size>0&&ref.size<=limit});
+   if(photos.length===20)break;
+  }
+  return photos;
+ }
+ const paths={
+  close:'M6 6l12 12M6 18L18 6',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
+  save:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+  image:'M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M15 8h.1'
+ };
+ function icon(kind){
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+  path.setAttribute('d',paths[kind]);svg.append(path);return svg;
+ }
+ function control(kind,label,action){
+  const button=element('button',undefined,'photo-action photo-'+kind);
+  button.type='button';button.title=label;button.setAttribute('aria-label',label);
+  button.append(icon(kind));button.onclick=action;return button;
+ }
+ function thumb(photo,index,onOpen){
+  const button=element('button',undefined,'sent-photo');
+  button.type='button';button.onclick=onOpen;
+  button.title=photo.name;
+  button.setAttribute('aria-label',t('查看图片 {0}',index+1)+' · '+photo.name);
+  function fallback(){
+   button.replaceChildren(icon('image'),element('span',t('点击加载图片')));
+  }
+  if(photo.url||photo.preview){
+   const img=element('img');
+   img.alt='';img.loading='lazy';img.decoding='async';img.onerror=fallback;
+   img.src=photo.url||photo.preview;button.append(img);
+  }else fallback();
+  return button;
+ }
+ function rememberPreview(photo,image){
+  if(photo.url||photo.preview)return;
+  const canvas=document.createElement('canvas'),scale=Math.min(1,320/Math.max(image.naturalWidth,image.naturalHeight));
+  canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+  const ctx=canvas.getContext('2d');if(!ctx)return;
+  ctx.drawImage(image,0,0,canvas.width,canvas.height);
+  photo.preview=canvas.toDataURL('image/webp',.86);
+  const small=element('img');small.alt='';small.src=photo.preview;
+  photo.tile.replaceChildren(small);
+  photo.mini?.replaceChildren(small.cloneNode());
+ }
+ async function originalUrl(ref,active){
+  const original=await StarAttachments.storedFile(ref.id,ref.size,active);
+  if(!active())return null;
+  const mime=chatFileMime(original);
+  if(!/^image\/(?:png|jpeg|webp|gif|avif|bmp|heic|heif|tiff)$/.test(mime))throw Error(t('无法预览这张图片。'));
+  return URL.createObjectURL(original.slice(0,original.size,mime));
+ }
+ // Small originals can exceed the aggregate model budget. Decode them only
+ // when the gallery comes into view, one at a time, retaining just the tiles.
+ let thumbnailQueue=Promise.resolve();
+ function observePhotos(grid,photos,active){
+  const deferred=photos.filter(photo=>photo.deferred);
+  if(!deferred.length||typeof IntersectionObserver==='undefined')return;
+  const observer=new IntersectionObserver(entries=>{
+   if(!entries.some(e=>e.isIntersecting))return;
+   observer.disconnect();
+   for(const photo of deferred){
+    const valid=()=>active()&&grid.isConnected&&!removed.has(photo.ref.id)&&!photo.preview;
+    thumbnailQueue=thumbnailQueue.then(async()=>{
+     if(!valid())return;
+     const url=await originalUrl(photo.ref,valid);if(!url)return;
+     try{
+      const image=new Image();image.src=url;await image.decode();
+      if(valid())rememberPreview(photo,image);
+     }finally{URL.revokeObjectURL(url);}
+    }).catch(()=>{}); // Keep the manual load and download controls available.
+   }
+  });
+  observer.observe(grid);
+ }
+ function renderPhotos(body,photos,active,actions){
+  const grid=element('div',undefined,'sent-photos');
+  grid.setAttribute('data-no-i18n','');grid.dataset.count=photos.length;
+  photos.forEach((photo,i)=>{
+   photo.tile=thumb(photo,i,()=>{
+    if(active())openViewer(photos,i,active,actions);
+   });
+   grid.append(photo.tile);
+  });
+  body.append(grid);
+  observePhotos(grid,photos,active);
+ }
+ function openViewer(photos,start,active,actions){
+  viewer?.dialog.close();
+  const dialog=element('dialog',undefined,'photo-viewer');
+  dialog.setAttribute('aria-label',t('图片预览'));dialog.setAttribute('data-no-i18n','');
+  const header=element('div',undefined,'photo-header'),name=element('strong'),tools=element('div');
+  const count=element('span',undefined,'photo-count'),stage=element('div',undefined,'photo-stage');
+  const status=element('div',undefined,'photo-status'),strip=element('div',undefined,'photo-strip');
+  status.setAttribute('role','status');count.setAttribute('aria-live','polite');
+  const close=control('close',t('关闭窗口'),()=>dialog.close());close.autofocus=true;
+  header.append(name,count,tools,close);
+  dialog.append(header,stage,status);
+  let position=start,revision=0,objectUrl,swipe;
+  const multiple=photos.length>1;
+  const valid=()=>dialog.open&&active()&&!photos.some(p=>removed.has(p.ref?.id));
+  function release(){
+   if(objectUrl)URL.revokeObjectURL(objectUrl);
+   objectUrl=null;
+  }
+  function move(delta){
+   if(multiple&&valid())show((position+delta+photos.length)%photos.length);
+  }
+  if(multiple){
+   dialog.append(control('prev',t('上一张图片'),()=>move(-1)),control('next',t('下一张图片'),()=>move(1)),strip);
+   photos.forEach((p,i)=>{
+    p.mini=thumb(p,i,()=>show(i));strip.append(p.mini);
+   });
+   dialog.onkeydown=e=>{
+    if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&['ArrowLeft','ArrowRight'].includes(e.key)){
+     e.preventDefault();move(e.key==='ArrowLeft'?-1:1);
+    }
+   };
+   stage.addEventListener('touchstart',e=>{swipe=e.touches.length===1?e.touches[0]:null;},{passive:true});
+   stage.addEventListener('touchcancel',()=>{swipe=null;});
+   stage.addEventListener('touchend',e=>{
+    if(!swipe||e.touches.length)return;
+    const dx=e.changedTouches[0].clientX-swipe.clientX,dy=e.changedTouches[0].clientY-swipe.clientY;
+    swipe=null;
+    if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.5){e.preventDefault();move(dx<0?1:-1);}
+   },{passive:false});
+  }
+  dialog.onclick=e=>{if(e.target===dialog||e.target===stage)dialog.close();};
+  dialog.onclose=()=>{
+   release();dialog.remove();
+   for(const p of photos)if(p.mini?.parentNode===strip)p.mini=null;
+   if(viewer?.dialog===dialog)viewer=null;
+  };
+  async function show(i){
+   if(!valid())return;
+   position=i;
+   const turn=++revision,photo=photos[i],ref=photo.ref;
+   const current=()=>turn===revision&&valid();
+   const report=message=>{if(current())status.textContent=message;};
+   name.textContent=photo.name;
+   if(multiple){
+    count.textContent=(i+1)+' / '+photos.length;
+    strip.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    const tile=strip.children[i];tile.setAttribute('aria-current','true');
+    tile.scrollIntoView({block:'nearest',inline:'nearest'});
+   }
+   // Replacing a focused toolbar button must not send the next arrow key
+   // to the page behind the dialog.
+   if(tools.contains(document.activeElement))close.focus({preventScroll:true});
+   stage.replaceChildren();tools.replaceChildren();release();
+   report(t('正在加载图片…'));
+   if(ref)actions(ref,tools,report);
+   const image=element('img');image.alt=photo.name;image.draggable=false;
+   image.onerror=()=>{if(current()){image.remove();report(t('无法预览这张图片。'));}};
+   image.onload=()=>{
+    if(!current())return;
+    image.width=image.naturalWidth*2;
+    report('');
+    rememberPreview(photo,image);
+   };
+   try{
+    let url=photo.url;
+    if(!url){
+     url=await originalUrl(ref,current);
+     if(!current()){if(url)URL.revokeObjectURL(url);return;}
+     objectUrl=url;
+    }
+    image.src=url;stage.append(image);
+   }catch(e){
+    if(!current())return;
+    if(e.code==='FILE_NOT_FOUND'||e.status===404)mark([ref.id],true);
+    else report(errorText(e.message));
+   }
+  }
+  document.body.append(dialog);dialog.showModal();
+  viewer={dialog,active:valid};show(start);
+ }
  function render(body,message,prompt){
   const owner=accountEmail,epoch=accountIdentityRevision,chat=current;
-  const active=()=>owner===accountEmail&&epoch===accountIdentityRevision&&chat===current;
+  const active=()=>owner===accountEmail&&epoch===accountIdentityRevision&&chat===current&&chat.messages.includes(message);
   const list=(message.fileIds||[]).map((id,i)=>({id,size:message.fileSizes?.[i],name:message.fileNames?.[i]||t('附件 {0}',i+1)}));
   if(!owner&&message.localFiles)for(const local of message.localFiles)list.push({local,name:local.name,size:local.size});
+  const photos=sentPhotos(message,list);
+  if(photos.length)renderPhotos(body,photos,active,actions);
   const file=metadata(message);
   if(file)list.push(file);
   for(const ref of message.mediaRefs||[])if(uuid.test(ref.fileId))list.push({id:ref.fileId,name:t('生成的图片')});
   for(const ref of list){
-   if(ref.id&&!uuid.test(ref.id))continue;
+   if(ref.photo||ref.id&&!uuid.test(ref.id))continue;
    const row=element('div',undefined,'chat-file'),name=element('strong',String(ref.name).slice(0,255));
    name.setAttribute('data-no-i18n','');row.append(name);body.append(row);
    if(ref.size)row.append(element('small',ref.size>=1e6?Number((ref.size/1e6).toFixed(2))+' MB':Math.ceil(ref.size/1000)+' KB'));
    if(removed.has(ref.id)){row.append(element('small',t('文件已移除')));continue;}
-   const button=(text,fn)=>{
-    const b=element('button',t(text),'text-button');b.type='button';
-    b.onclick=async()=>{if(!active())return;b.disabled=true;
-     try{await fn();}catch(e){if(active()){if(e.code==='FILE_NOT_FOUND'||e.status===404)mark([ref.id],true);else showError(errorText(e.message));}}
+   actions(ref,row);
+  }
+  function actions(ref,row,report){
+   const button=(text,fn,kind)=>{
+    const b=kind&&report?control(kind,t(text)):element('button',t(text),'text-button');b.type='button';
+    b.onclick=async()=>{if(!active()||b.disabled)return;
+     if(report&&document.activeElement===b)b.closest('dialog').focus({preventScroll:true});
+     b.disabled=true;
+     try{await fn();}catch(e){if(active()){if(e.code==='FILE_NOT_FOUND'||e.status===404)mark([ref.id],true);else (report||showError)(errorText(e.message));}}
      finally{b.disabled=false;}};
     row.append(b);
    };
@@ -137,13 +356,13 @@ const StarChatFiles=(()=>{
     }else{
      const local=make(message.content,prompt);if(local)download(local.bytes,local.name);
     }
-   });
+   },'save');
    if(ref.id&&owner)button('移入回收箱',async()=>{
     if(!confirm(t('将“{0}”移入回收箱？',ref.name)))return;
     await workspaceRequest({action:'trashFile',id:ref.id});if(!active())return;
     mark([ref.id],true);
     if($('libraryDialog').open)await refreshFiles();
-   });
+   },'trash');
    if(owner&&!ref.id){
     row.append(element('small',t('尚未存入文件库')));
     button('重试保存',async()=>{
@@ -166,6 +385,6 @@ const StarChatFiles=(()=>{
    d.onclose=()=>{d.remove();resolve({ok:d.returnValue==='delete',trashFiles:check.checked});};d.showModal();
   });
  }
- return {make,save,render,mark,metadata,instruction,confirmDelete};
+ return {make,save,render,mark,checkViewer,metadata,instruction,confirmDelete};
 })();
 if(typeof module!=='undefined')module.exports=StarChatFiles;

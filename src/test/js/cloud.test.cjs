@@ -1018,6 +1018,9 @@ test('a second attachment failure and conversation retry reuse the first committ
             content: 'original',
             images: ['data:image/png;base64,AQID'],
             attachments: ['data:text/plain;base64,Yg=='],
+            imageSlots: [1],
+            fileNames: ['note.txt', 'photo.png'],
+            fileSizes: [1, 5000000],
             providerOperationId: guestSource,
             mediaRefs: [guestRef],
             media: [{ ...guestRef, url: 'blob:original-guest-preview' }],
@@ -1043,6 +1046,9 @@ test('a second attachment failure and conversation retry reuse the first committ
   assert.equal(service.writes.filter(row => row.operationId === first.operationId).length, 1);
   assert.equal(f.run('chats[0].messages[0].fileIds[0]'), first.fileId);
   assert.equal(f.run('chats[0].messages[0].imageCount'), 1);
+  assert.equal(f.run('chats[0].messages[0].imageSlots.join()'), '0');
+  assert.equal(f.run('chats[0].messages[0].fileNames.join()'), 'photo.png,note.txt');
+  assert.equal(f.run('chats[0].messages[0].fileSizes.join()'), '3,1');
   assert.equal(f.stored.size, 3);
   for (const [key, value] of f.stored) {
     const record = JSON.parse(value);

@@ -159,7 +159,7 @@ async function hydrateChat(c){
    // Current chats keep the original order and fetch only small, viewable
    // images. Never download large originals just to open the conversation.
    const slots=Array.isArray(m.imageSlots)?m.imageSlots.slice(0,20):null;
-   const list=[];
+   const list=[],loadedSlots=[];
    let available=4*1024*1024;
    for(const i of slots||m.fileIds.keys()){
     if(slots&&(!Number.isInteger(i)||i<0||i>=m.fileIds.length||!Number.isSafeInteger(m.fileSizes?.[i])||m.fileSizes[i]<1||m.fileSizes[i]>available))continue;
@@ -169,11 +169,17 @@ async function hydrateChat(c){
       if(!['image/jpeg','image/webp','image/png'].includes(file.mime))continue;
       available-=m.fileSizes[i];
      }
-     list.push(file.url);
+     list.push(file.url);loadedSlots.push(i);
     }catch(error){workspaceOwner(email,epoch);m.attachmentOmitted=true;}
    }
+   // Missing and oversize files leave gaps. Keep the original file index
+   // beside each loaded URL for the gallery, outside the saved chat payload.
+   Object.defineProperty(m,'loadedFileSlots',{value:loadedSlots,configurable:true});
    if(slots)m.images=list;
-   else if(m.imageCount){m.images=list.slice(0,m.imageCount);m.attachments=list.slice(m.imageCount);}
+   else if(m.imageCount){
+    const count=loadedSlots.filter(i=>i<m.imageCount).length;
+    m.images=list.slice(0,count);m.attachments=list.slice(count);
+   }
    else m.attachments=list;
   }
   if(m.mediaRefs?.length)m.mediaRefs=StarProviderMedia.references(m.mediaRefs);
@@ -307,7 +313,18 @@ async function accountChatsOnLogin(guest){const importOwner=accountEmail,importE
   // Verify every retained target intent before the first file copy or chat save.
   for(const c of selected){checkImportOwner();const target=await guestChatTarget(c,importOwner,importEpoch);checkImportOwner();targets.set(c,{sourceChatId:c.id,target});}
   for(const c of selected){const {sourceChatId,target}=targets.get(c);c.id=target;c.revision=0;delete c.savedPayload;delete c.savedDurability;
-   for(const [messageIndex,m] of c.messages.entries()){checkImportOwner();const originalRefs=StarProviderMedia.references(m.mediaRefs||m.media||[]);if(originalRefs.some(ref=>ref.mediaRef)){const imported=[];for(const ref of originalRefs){checkImportOwner();imported.push(ref.mediaRef?await importGeneratedImage(ref,m.providerOperationId,importOwner,importEpoch):ref);checkImportOwner();}m.mediaRefs=imported;StarProviderMedia.release(m.media||[]);m.media=[];}const {images,all}=guestAttachments(m);if(all.length){const ids=[];for(const [attachmentIndex,item] of all.entries()){checkImportOwner();ids.push(await importGuestAttachment(item,sourceChatId,messageIndex,attachmentIndex,importOwner,importEpoch));checkImportOwner();}m.fileIds=ids;m.imageCount=images.length;}}
+   for(const [messageIndex,m] of c.messages.entries()){checkImportOwner();const originalRefs=StarProviderMedia.references(m.mediaRefs||m.media||[]);if(originalRefs.some(ref=>ref.mediaRef)){const imported=[];for(const ref of originalRefs){checkImportOwner();imported.push(ref.mediaRef?await importGeneratedImage(ref,m.providerOperationId,importOwner,importEpoch):ref);checkImportOwner();}m.mediaRefs=imported;StarProviderMedia.release(m.media||[]);m.media=[];}const {images,all}=guestAttachments(m);if(all.length){const ids=[];for(const [attachmentIndex,item] of all.entries()){checkImportOwner();ids.push(await importGuestAttachment(item,sourceChatId,messageIndex,attachmentIndex,importOwner,importEpoch));checkImportOwner();}
+    m.fileIds=ids;m.imageCount=images.length;
+    // Guest imports store the image copies first, then the readable documents.
+    // Their file IDs no longer follow the original mixed selection.
+    if(m.imageSlots?.length){
+     const slots=[...m.imageSlots];
+     if(m.fileNames?.length===all.length)slots.push(...[...m.fileNames.keys()].filter(i=>!m.imageSlots.includes(i)));
+     m.fileNames=all.map((_,i)=>m.fileNames?.[slots[i]]||'Guest-attachment-'+(messageIndex+1)+'-'+(i+1));
+     m.fileSizes=all.map(url=>atob(url.slice(url.indexOf(',')+1)).length);
+     m.imageSlots=images.map((_,i)=>i);
+    }
+   }}
    checkImportOwner();const existing=cloud.find(item=>item.id===target);
    if(existing){if(importedChatSignature(existing)!==importedChatSignature(c)){const error=Error('The previously imported account conversation has changed. Both the account and original guest conversations are retained; it will not be overwritten.');error.code='GUEST_CHAT_IMPORT_CONFLICT';throw error;}}
    else cloud.push(c);

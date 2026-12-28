@@ -377,11 +377,12 @@ function render({toBottom = false} = {}) {
   }
   $('welcome').hidden = current.messages.length > 0 || Boolean(selectedModel()?.batch) || $('task').value==='realtime';
   $('messages').hidden = current.messages.length === 0;
+  if(typeof StarChatFiles!=='undefined')StarChatFiles.checkViewer();
   if (renderedChat !== current) { for(const map of messages.querySelectorAll('.city-map'))map.cityMapSuspend?.();messages.replaceChildren(); }
   let index = 0;
   for (const message of current.messages) {
     // Text deltas reuse their row; media/metadata changes replace only that message.
-    const state = [Boolean(message.startedAt&&message.artifact),Boolean(message.revealing&&message.artifact),message.artifact,message.fileIds,message.memoryCount,message.media, message.details, message.status, message.jobId, message.image, message.seconds, message.providerName, message.model, message.role, message.warning, message.outputLimited, message.stopped, language, message.attachmentOmitted, message.imageUnavailable, message.imageUnavailableReason, message.incomplete, message.recoveryNotice, message.recoveryState, message.providerSavePending, message.continuationUnavailable, message.mediaRefs, message.mediaLoading, message.images, message.attachments, Boolean(message.startedAt), Boolean(message.reasoningSummary), message.thinkingSeconds!=null];
+    const state = [Boolean(message.startedAt&&message.artifact),Boolean(message.revealing&&message.artifact),message.artifact,message.fileIds,accountIdentityRevision,message.memoryCount,message.media, message.details, message.status, message.jobId, message.image, message.seconds, message.providerName, message.model, message.role, message.warning, message.outputLimited, message.stopped, language, message.attachmentOmitted, message.imageUnavailable, message.imageUnavailableReason, message.incomplete, message.recoveryNotice, message.recoveryState, message.providerSavePending, message.continuationUnavailable, message.mediaRefs, message.mediaLoading, message.images, message.attachments, Boolean(message.startedAt), Boolean(message.reasoningSummary), message.thinkingSeconds!=null];
     let view = messageViews.get(message);
     if (!view || state.some((value, i) => value !== view.state[i])) {
 
@@ -421,7 +422,15 @@ function render({toBottom = false} = {}) {
     }
     if(message.continuationUnavailable===true&&message.provider==='moonshot')body.append(element('p',t('此回复无法继续对话，请新建对话；原内容已保留。'),'reply-warning'));
     const visibleWarning=String(message.warning||(message.outputLimited?'已达到模型输出上限，回复可能未完整。':'')).split('Degraded mode: this result currently has one active copy.').join('').trim();if(visibleWarning)body.append(element('p',errorText(visibleWarning),'reply-warning'));if(message.details?.webSearchUsed)body.append(element('p',t('已进行联网搜索。'),'search-used'));if(message.details?.realtimeSource==='oai-weather')body.append(element('p',t('实时数据源：OpenAI 搜索天气数据（未提供网页链接）'),'search-used'));if(message.details?.googleWidget){const frame=document.createElement('iframe');frame.className='google-suggestions';frame.title=t('Google 搜索建议');frame.setAttribute('sandbox','allow-popups allow-popups-to-escape-sandbox');frame.srcdoc=message.details.googleWidget;body.append(frame);}
-    appendMedia(body,message.media);appendGeneratedPreviewControl(body,message);if(message.details&&Object.keys(message.details).length){const details=element('details',undefined,'result-details');details.append(element('summary',t("查看完整结果 / 参数反馈")),element('pre',JSON.stringify(message.details,null,2)));const save=element('button',t("导出详细结果"));save.onclick=()=>downloadJson(message.details,'Murmwick-result.json');details.append(save);body.append(details);}if(message.image)appendMedia(body,[{type:'image',url:message.image}]);if(message.images?.length)appendMedia(body,message.images.map(url=>({type:'image',url}))); if(message.attachments?.length)appendMedia(body,message.attachments.map(url=>({type:url.startsWith('data:image/')?'image':url.startsWith('data:audio/')?'audio':'file',url})));
+    appendMedia(body,message.media);appendGeneratedPreviewControl(body,message);if(message.details&&Object.keys(message.details).length){const details=element('details',undefined,'result-details');details.append(element('summary',t("查看完整结果 / 参数反馈")),element('pre',JSON.stringify(message.details,null,2)));const save=element('button',t("导出详细结果"));save.onclick=()=>downloadJson(message.details,'Murmwick-result.json');details.append(save);body.append(details);}
+    // Sent photos already have a thumbnail and original file actions above.
+    if(message.role!=='user'){
+      if(message.image)appendMedia(body,[{type:'image',url:message.image}]);
+      if(message.images?.length)appendMedia(body,message.images.map(url=>({type:'image',url})));
+    }
+    if(message.attachments?.length)appendMedia(body,message.attachments
+      .filter(url=>message.role!=='user'||!url.startsWith('data:image/'))
+      .map(url=>({type:url.startsWith('data:image/')?'image':url.startsWith('data:audio/')?'audio':'file',url})));
     if(message.jobId && !['completed','failed','cancelled','expired'].includes(message.status)) { const check=document.createElement('button');check.className='text-button';check.textContent=t("检查视频进度");check.disabled=busy;check.addEventListener('click',()=>checkVideo(message));body.append(check); }
     let recoveryButton;
     if (message.role === 'assistant') {

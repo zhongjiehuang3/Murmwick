@@ -44,6 +44,8 @@ Paste images into the composer with **⌘V** (**Ctrl+V** on Windows or Linux), d
 
 Model input copies share a 4 MiB budget. The browser can resize images, send an excerpt of UTF-8 text, and include PDF, DOCX, XLSX and PPTX documents that fit. The model receives only the name and size of other files and documents outside that budget. Documents go to the model only on the turn you attach them to. Attach them again if a later question needs the original. For long conversations the transcript stays in the chat. The model receives the newest turns that fit 60 messages and 90,000 text characters, starting with a user message.
 
+Sent pictures appear above the message. Select one for a larger view. Use the arrows, left and right keys, thumbnail strip or a swipe to browse that message’s pictures. Press Escape or select the close button to return to the conversation. When reopening a chat, select **Load image** to fetch a large original on demand.
+
 If sound stops after opening the camera, tap **Restore sound**. This resumes playback in the current call. Check media volume and Bluetooth output if you still cannot hear. A spoken paraphrase no longer replaces the complete written answer.
 
 ## Follow-up questions in calls
