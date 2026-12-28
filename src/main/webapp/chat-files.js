@@ -246,8 +246,9 @@ const StarChatFiles=(()=>{
  // Zoom and translation are relative to the centered, fitted image. Neither
  // the thumbnail nor the original file is changed when inspecting a detail.
  function photoZoom(stage,move){
-  const max=8;
+  const max=8,scrollGap=200,swipeDistance=48;
   let image,frame,fit=0,scale=1,x=0,y=0,drag,gesture,touch,swipe,pointer;
+  let scroll;
   const controls=element('div',undefined,'photo-zoom');
   controls.setAttribute('role','group');controls.setAttribute('aria-label',t('预览缩放'));
   const less=control('minus',t('缩小'),()=>zoom(scale/1.25));
@@ -286,6 +287,8 @@ const StarChatFiles=(()=>{
   const observer=new ResizeObserver(resize);
   observer.observe(stage);
   function setImage(next){
+   // Momentum can outlast the old image and its replacement's load event.
+   if(!next&&scroll)scroll.locked=true;
    image=next;fit=x=y=0;scale=1;
    drag=gesture=touch=swipe=pointer=null;
    stage.classList.remove('dragging');
@@ -304,14 +307,42 @@ const StarChatFiles=(()=>{
    }else{x*=ratio;y*=ratio;}
    scale=next;paint();
   }
-  // Chromium and Firefox encode trackpad pinches as Ctrl+wheel. Safari
-  // reports a cumulative scale for each WebKit gesture instead.
+  // WheelEvent has no device ID. Recognise discrete mouse notches, but keep
+  // a continuous two-finger scroll together even if one sample looks like a tick.
+  function wheelStep(e){
+   if(e.deltaX)return false;
+   if(e.deltaMode)return true;
+   const pixels=Math.abs(e.deltaY);
+   return pixels>=40&&(pixels%100===0||pixels%120===0||
+    (e.wheelDeltaY&&e.wheelDeltaY%120===0));
+  }
   stage.addEventListener('wheel',e=>{
    e.preventDefault();
-   if(gesture||touch||!e.deltaY)return;
-   const unit=e.deltaMode===1?16:e.deltaMode===2?frame?.height:1;
-   const delta=Math.max(-3,Math.min(3,e.deltaY*unit*(e.ctrlKey ? .01 : .002)));
-   zoom(scale*Math.exp(-delta),e);
+   if(gesture||touch||drag||(!e.deltaX&&!e.deltaY))return;
+   const mode=e.deltaMode,dx=e.deltaX*(mode===1?16:mode===2?stage.clientWidth:1);
+   const dy=e.deltaY*(mode===1?16:mode===2?stage.clientHeight:1);
+   if(!scroll||e.timeStamp-scroll.last>scrollGap)scroll={x:0,y:0,continuous:false,locked:false};
+   scroll.last=e.timeStamp;
+   // Chromium and Firefox report a pinch as Ctrl+wheel. Safari sends gestures.
+   if(e.ctrlKey||(!scroll.continuous&&wheelStep(e))){
+    scroll.locked=true;
+    const delta=Math.max(-3,Math.min(3,dy*(e.ctrlKey ? .01 : .002)));
+    if(dy)zoom(scale*Math.exp(-delta),e);
+    return;
+   }
+   scroll.continuous=true;
+   if(scale>1){
+    // Never promote a pan to navigation at a boundary or after a reset.
+    scroll.locked=true;
+    x-=dx;y-=dy;paint();
+    return;
+   }
+   if(scroll.locked)return;
+   scroll.x+=dx;scroll.y+=Math.abs(dy);
+   if(Math.abs(scroll.x)>=swipeDistance&&Math.abs(scroll.x)>scroll.y*1.5){
+    scroll.locked=true;
+    move(scroll.x>0?1:-1);
+   }
   },{passive:false});
   stage.addEventListener('gesturestart',e=>{
    e.preventDefault();
@@ -416,9 +447,12 @@ const StarChatFiles=(()=>{
     const tile=strip.children[i];tile.setAttribute('aria-current','true');
     tile.scrollIntoView({block:'nearest',inline:'nearest'});
    }
-   // Replacing a focused toolbar button must not send the next arrow key
-   // to the page behind the dialog.
-   if(tools.contains(document.activeElement))close.focus({preventScroll:true});
+   // A trackpad swipe can leave focus on a zoom button that is about to
+   // be disabled, or on the body in WebKit. Keep arrow keys in the viewer.
+   const focused=document.activeElement;
+   if(!dialog.contains(focused)||tools.contains(focused)||zoom.controls.contains(focused)){
+    close.focus({preventScroll:true});
+   }
    zoom.setImage(null);stage.replaceChildren();tools.replaceChildren();release();
    report(t('正在加载图片…'));
    if(ref)actions(ref,tools,report);

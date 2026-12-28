@@ -904,6 +904,7 @@ main:has(#liveVideoView:not([hidden])) .composer-area { max-height:72dvh; paddin
 }
 
 /* Native modal keeps focus, keyboard controls and touch navigation in one message. */
+html:has(.photo-viewer[open]) { overscroll-behavior-x: none; }
 .photo-viewer[open] {
   --gutter: clamp(12px, 2vw, 28px);
   width: 100%; max-width: none; height: 100%; height: 100dvh; max-height: none;

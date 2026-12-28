@@ -4,6 +4,73 @@ const {chromium}=require('playwright');
 const path=require('node:path'),assert=require('node:assert/strict');
 const web=path.resolve(__dirname,'../src/main/webapp'),catalog=require('../src/main/resources/catalog.json');
 const origin='http://127.0.0.1:34132';
+async function checkTrackpad(page,viewer,checkCurrent){
+ const stage=viewer.locator('.photo-stage'),img=stage.locator('img'),reset=viewer.locator('.photo-reset');
+ const rest=()=>page.waitForTimeout(260); // Separate two deliberate swipes.
+ const wheel=async(...samples)=>{
+  const canceled=await stage.evaluate((el,samples)=>{
+   const rect=el.getBoundingClientRect();
+   return samples.map(([deltaX,deltaY,ctrlKey=false])=>{
+    const target=el.querySelector('img')||el;
+    return !target.dispatchEvent(new WheelEvent('wheel',{deltaX,deltaY,ctrlKey,bubbles:true,cancelable:true,
+     clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2}));
+   });
+  },samples);
+  assert.ok(canceled.every(Boolean),'The viewer must consume the whole scroll gesture');
+ };
+ await reset.click();
+ await rest();
+ const frame=await stage.boundingBox();
+ await page.mouse.move(frame.x+frame.width/2,frame.y+frame.height/2);
+ await page.mouse.wheel(80,-3);
+ await page.waitForFunction(()=>document.querySelector('.photo-count').textContent==='4 / 20');
+ await checkCurrent(3);
+ await rest();
+ // Several small deltas cross the threshold once. Momentum after replacing
+ // the image must neither advance again nor zoom the new photo.
+ await wheel([-14,1],[-20,-2],[-21,2],[-84,-2],[-70,0],[0,-120]);
+ await checkCurrent(2);
+ assert.equal(await reset.textContent(),'100%');
+ await rest();
+ await wheel([12,-24],[30,-24],[13,-18]); // Mostly vertical.
+ await checkCurrent(2);
+ assert.equal(await reset.textContent(),'100%');
+ await rest();
+ await wheel([0,-100*Math.log(4),true]);
+ const original=await img.boundingBox();
+ await wheel([25,12],[-4,-19],[0,-17]);
+ const moved=await img.boundingBox();
+ assert.ok(Math.abs(moved.x-original.x+21)<1&&Math.abs(moved.y-original.y-24)<1);
+ await rest();
+ await wheel([0,17]);
+ assert.ok(Math.abs((await img.boundingBox()).y-moved.y+17)<1);
+ await wheel([2000,2000],[2000,0]);
+ const edge=await img.boundingBox();
+ assert.ok(Math.abs(edge.x+edge.width-frame.x-frame.width)<1);
+ assert.ok(Math.abs(edge.y+edge.height-frame.y-frame.height)<1);
+ await rest();
+ await wheel([110,0],[90,0]);
+ await checkCurrent(2);
+ assert.deepEqual(await img.boundingBox(),edge);
+ assert.equal(await reset.textContent(),'400%');
+ // Keep the reset and both parts of the same gesture in one browser task.
+ await stage.evaluate(el=>{
+  const pan=()=>el.dispatchEvent(new WheelEvent('wheel',{deltaX:80,bubbles:true,cancelable:true}));
+  pan();
+  el.closest('dialog').querySelector('.photo-reset').click();
+  pan();
+ });
+ await checkCurrent(2);
+ assert.equal(await reset.textContent(),'100%');
+ await rest();
+ await reset.focus();
+ await wheel([65,0]);
+ await checkCurrent(3);
+ assert.ok(await viewer.evaluate(el=>el.contains(document.activeElement)));
+ await page.keyboard.press('ArrowLeft');
+ await checkCurrent(2);
+ await viewer.locator('.photo-plus').click();
+}
 async function checkPhotoZoom(page,viewer,screenshot,name){
  const stage=viewer.locator('.photo-stage'),img=stage.locator('img'),reset=viewer.locator('.photo-reset');
  const percent=async value=>assert.equal(await reset.textContent(),value+'%');
@@ -131,6 +198,7 @@ async function check(browser,width){
    }
    await screenshot(name);
    await checkPhotoZoom(page,viewer,screenshot,name);
+   await checkTrackpad(page,viewer,checkCurrent);
    await viewer.locator('.photo-next').click();
    await checkCurrent(3);
    assert.equal(await viewer.locator('.photo-reset').textContent(),'100%');
@@ -481,7 +549,7 @@ async function check(browser,width){
   await viewer.waitFor({state:'detached'});
   assert.equal(requests.length,1);
   assert.deepEqual(errors,[]);
-  console.log('Passed attachments, draft and sent galleries, zoom, pan, swipe, keyboard, guest reload, cloud history, owner changes, 20/21 images and 500 MB boundary at width',width);
+  console.log('Passed attachments, draft and sent galleries, zoom, pan, trackpad, swipe, keyboard, guest reload, cloud history, owner changes, 20/21 images and 500 MB boundary at width',width);
  }catch(e){console.error(errors,await page.locator('#error').textContent());throw e;}
  finally{reply();await page.close();}
 }

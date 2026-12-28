@@ -46,7 +46,9 @@ Model input copies share a 4 MiB budget. The browser can resize images, send an 
 
 Select a picture in the composer or above a sent message for a larger view. Use the arrows, left and right keys, thumbnail strip or a swipe to browse that draft or message’s pictures. Press Escape or select the close button to return without changing the draft. When reopening a chat, select **Load image** to fetch a large original on demand.
 
-Pinch on a Mac trackpad or touchscreen, or scroll the mouse wheel over the picture to zoom between 100% and 800% of the fitted view. Drag the enlarged picture to inspect details. Double-click to toggle between 100% and 200%, or select the percentage to reset the view. Each new picture opens at 100%.
+On a Mac trackpad, swipe left or right with two fingers over the picture at 100% to change photos. Pinch to zoom in, then slide two fingers in any direction to pan. At the edges the picture stops moving and stays selected. Click the percentage to return to 100% and swipe between photos again.
+
+You can also pinch on a touchscreen or turn the mouse wheel to zoom between 100% and 800% of the fitted view. Drag to pan or double-click to toggle between 100% and 200%. Each new picture opens at 100%.
 
 If sound stops after opening the camera, tap **Restore sound**. This resumes playback in the current call. Check media volume and Bluetooth output if you still cannot hear. A spoken paraphrase no longer replaces the complete written answer.
 
