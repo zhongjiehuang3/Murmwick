@@ -230,6 +230,18 @@ const StarChatFiles=(()=>{
   body.append(grid);
   observePhotos(grid,photos,active);
  }
+ // The composer owns these object URLs. Closing the viewer must leave the
+ // draft intact, and a draft borrowed from the library is never trashed here.
+ function previewDraft(items,selected,active){
+  const start=items.indexOf(selected);
+  if(start<0||!active())return;
+  const photos=items.map(({file,url})=>({name:file.name,url,ref:{local:file}}));
+  openViewer(photos,start,active,(ref,tools)=>{
+   tools.append(control('save',t('下载'),()=>{
+    if(active())download(ref.local,ref.local.name);
+   }));
+  });
+ }
  function openViewer(photos,start,active,actions){
   viewer?.dialog.close();
   const dialog=element('dialog',undefined,'photo-viewer');
@@ -385,6 +397,6 @@ const StarChatFiles=(()=>{
    d.onclose=()=>{d.remove();resolve({ok:d.returnValue==='delete',trashFiles:check.checked});};d.showModal();
   });
  }
- return {make,save,render,mark,checkViewer,metadata,instruction,confirmDelete};
+ return {make,save,render,mark,checkViewer,previewDraft,metadata,instruction,confirmDelete};
 })();
 if(typeof module!=='undefined')module.exports=StarChatFiles;

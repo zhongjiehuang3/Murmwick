@@ -31,6 +31,55 @@ async function check(browser,width){
   const prompt=page.locator('#prompt'),list=page.locator('.attachment-chip'),remove=page.locator('.remove-attachment');
   await page.locator('#attachChatFile').waitFor();
   await prompt.fill('left-right');
+  const tiles=page.locator('.message.user .sent-photos .sent-photo'),viewer=page.locator('dialog.photo-viewer');
+  const screenshot=async name=>{
+   if(process.env.MURMWICK_SCREENSHOTS)await page.screenshot({path:path.join(process.env.MURMWICK_SCREENSHOTS,name+'-'+width+'.png')});
+  };
+  const checkPhoto=async(index,total=20,source=tiles)=>{
+   const img=viewer.locator('.photo-stage img');
+   await img.evaluate(el=>el.decode());
+   assert.equal(await viewer.locator('.photo-count').textContent(),total>1?(index+1)+' / '+total:'');
+   assert.ok(await img.getAttribute('src')===await source.nth(index).locator('img').getAttribute('src'),'Incorrect photo at index '+index);
+  };
+  const draft=page.locator('#chatAttachments .attachment-preview');
+  // Both surfaces use the same viewer, including swipe, wraparound, focus
+  // restoration, arrow keys, and selecting a picture from the strip.
+  const browseGallery=async(source,name)=>{
+   const checkCurrent=index=>checkPhoto(index,20,source);
+   await source.nth(2).click();
+   await checkCurrent(2);
+   const prev=await viewer.locator('.photo-prev').boundingBox(),next=await viewer.locator('.photo-next').boundingBox();
+   assert.ok(prev.x<width/4&&next.x>width*0.75&&prev.y===next.y);
+   if(width<600){
+    const stage=await viewer.locator('.photo-stage').boundingBox();
+    assert.ok(prev.y>=stage.y+stage.height);
+   }
+   await screenshot(name);
+   await viewer.locator('.photo-next').click();
+   await checkCurrent(3);
+   await page.keyboard.press('ArrowLeft');
+   await checkCurrent(2);
+   await viewer.locator('.photo-strip button').last().click();
+   await checkCurrent(19);
+   await page.keyboard.press('ArrowRight');
+   await checkCurrent(0);
+   await viewer.locator('.photo-prev').click();
+   await checkCurrent(19);
+   const swipe=async(dx,dy=0)=>viewer.locator('.photo-stage').evaluate((el,[dx,dy])=>{
+    const touch=(x,y)=>new Touch({identifier:1,target:el,clientX:x,clientY:y});
+    el.dispatchEvent(new TouchEvent('touchstart',{touches:[touch(160,220)],bubbles:true}));
+    el.dispatchEvent(new TouchEvent('touchend',{changedTouches:[touch(160+dx,220+dy)],bubbles:true,cancelable:true}));
+   },[dx,dy]);
+   await swipe(-95);
+   await checkCurrent(0);
+   await swipe(80,134);
+   await checkCurrent(0);
+   await swipe(100);
+   await checkCurrent(19);
+   await page.keyboard.press('Escape');
+   await viewer.waitFor({state:'detached'});
+   assert.equal(await source.nth(2).evaluate(el=>el===document.activeElement),true);
+  };
   async function paste(text){
    await prompt.focus();
    await page.evaluate(text=>navigator.clipboard.writeText(text),text);
@@ -77,7 +126,23 @@ async function check(browser,width){
   const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator('#attachChatFile').click()]);
   await chooser.setFiles({name:'readme.txt',mimeType:'text/plain',buffer:Buffer.from('More notes.')});
   assert.equal(await list.count(),5);
+  await draft.nth(1).click();
+  await checkPhoto(1,2,draft);
+  assert.equal(await viewer.locator('.photo-header strong').textContent(),'finder.png');
+  const draftDownload=page.waitForEvent('download');
+  await viewer.locator('.photo-save').click();
+  assert.equal((await draftDownload).suggestedFilename(),'finder.png');
+  await viewer.locator('.photo-close').click();
+  await viewer.waitFor({state:'detached'});
   await remove.nth(1).click();
+  assert.equal(await viewer.count(),0);
+  await draft.first().press('Enter');
+  await checkPhoto(0,1,draft);
+  assert.equal(await viewer.locator('.photo-prev,.photo-next,.photo-strip,.photo-trash').count(),0);
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({state:'detached'});
+  assert.equal(await prompt.inputValue(),'Describe these.');
+  assert.equal(requests.length,0);
   assert.deepEqual(await page.evaluate(()=>[...$('inputFile').files].slice(1).map(f=>f.name)),['report.md','archive.bin','readme.txt']);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.MURMWICK_SCREENSHOTS)await page.screenshot({path:path.join(process.env.MURMWICK_SCREENSHOTS,'files-'+width+'.png')});
@@ -98,6 +163,13 @@ async function check(browser,width){
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.equal(requests.length,0);
   await page.waitForFunction(()=>StarStore.loadPending().length===23);
+  const draftFiles=()=>page.evaluate(()=>Array.from($('inputFile').files,f=>[f.name,f.size]));
+  const submitted=await draftFiles();
+  await browseGallery(draft,'draft-preview');
+  assert.deepEqual(await draftFiles(),submitted);
+  assert.equal(await prompt.inputValue(),'Describe these.');
+  assert.equal(await page.evaluate(()=>StarStore.loadPending().length),23);
+  assert.equal(requests.length,0);
   // Keep file reading and the network response pending independently. A check
   // after a fast successful response alone misses stale composer thumbnails.
   await page.evaluate(()=>{
@@ -118,55 +190,13 @@ async function check(browser,width){
   await dispatched;
   assert.equal(await list.count(),0,'No draft thumbnails while waiting for the model');
   assert.equal(await page.evaluate(()=>current.messages.at(-2).images.length),20);
-  const tiles=page.locator('.message.user .sent-photos .sent-photo'),viewer=page.locator('dialog.photo-viewer');
-  const screenshot=async name=>{
-   if(process.env.MURMWICK_SCREENSHOTS)await page.screenshot({path:path.join(process.env.MURMWICK_SCREENSHOTS,name+'-'+width+'.png')});
-  };
-  const checkPhoto=async(index,total=20)=>{
-   const img=viewer.locator('.photo-stage img');
-   await img.evaluate(el=>el.decode());
-   assert.equal(await viewer.locator('.photo-count').textContent(),total>1?(index+1)+' / '+total:'');
-   assert.ok(await img.getAttribute('src')===await tiles.nth(index).locator('img').getAttribute('src'),'Incorrect photo at index '+index);
-  };
   assert.equal(await tiles.count(),20);
   assert.equal(await page.locator('.message.user .generated-media').count(),0);
   assert.equal(await page.locator('.message.user .chat-file').count(),3);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await tiles.first().scrollIntoViewIfNeeded();
   await screenshot('sent');
-  await tiles.nth(2).click();
-  await checkPhoto(2);
-  const prev=await viewer.locator('.photo-prev').boundingBox(),next=await viewer.locator('.photo-next').boundingBox();
-  assert.ok(prev.x<width/4&&next.x>width*0.75&&prev.y===next.y);
-  if(width<600){
-   const stage=await viewer.locator('.photo-stage').boundingBox();
-   assert.ok(prev.y>=stage.y+stage.height);
-  }
-  await screenshot('preview');
-  await viewer.locator('.photo-next').click();
-  await checkPhoto(3);
-  await page.keyboard.press('ArrowLeft');
-  await checkPhoto(2);
-  await viewer.locator('.photo-strip button').last().click();
-  await checkPhoto(19);
-  await page.keyboard.press('ArrowRight');
-  await checkPhoto(0);
-  await viewer.locator('.photo-prev').click();
-  await checkPhoto(19);
-  const swipe=async(dx,dy=0)=>viewer.locator('.photo-stage').evaluate((el,[dx,dy])=>{
-   const touch=(x,y)=>new Touch({identifier:1,target:el,clientX:x,clientY:y});
-   el.dispatchEvent(new TouchEvent('touchstart',{touches:[touch(160,220)],bubbles:true}));
-   el.dispatchEvent(new TouchEvent('touchend',{changedTouches:[touch(160+dx,220+dy)],bubbles:true,cancelable:true}));
-  },[dx,dy]);
-  await swipe(-95);
-  await checkPhoto(0);
-  await swipe(80,134);
-  await checkPhoto(0);
-  await swipe(100);
-  await checkPhoto(19);
-  await page.keyboard.press('Escape');
-  await viewer.waitFor({state:'detached'});
-  assert.equal(await tiles.nth(2).evaluate(el=>el===document.activeElement),true);
+  await browseGallery(tiles,'preview');
   await prompt.fill('Next draft');
   reply();
   await page.getByText('Test complete.',{exact:true}).waitFor();
@@ -202,7 +232,12 @@ async function check(browser,width){
   assert.equal(await page.evaluate(()=>librarySelection.get($('inputFile').files[0])===borrowed),true);
   assert.equal(await prompt.inputValue(),'Next draft');
   assert.equal(requests.length,1);
+  await draft.first().click();
+  await checkPhoto(0,1,draft);
+  assert.equal(await viewer.locator('.photo-trash').count(),0);
+  assert.equal(await page.evaluate(()=>librarySelection.get($('inputFile').files[0])===borrowed),true);
   await page.evaluate(()=>{StarAttachments.replace([]);accountEmail='';});
+  await viewer.waitFor({state:'detached'});
   // An image-only message also leaves the draft immediately and stays in the
   // submitted message if a provider request fails after dispatch.
   await prompt.fill('');
@@ -230,6 +265,21 @@ async function check(browser,width){
   assert.equal((await download).suggestedFilename(),'solo.png');
   await viewer.locator('.photo-close').click();
   await viewer.waitFor({state:'detached'});
+  // The filenames are identical. A corrupt image between them should fall
+  // back to a regular file, and clicking the last tile opens that exact file.
+  await page.evaluate(()=>{
+   const name='duplicate.png',options={type:'image/png'};
+   StarAttachments.append([new File([testPhoto],name,options),new File(['broken'],name,options),new File([testPhoto],name,options)]);
+  });
+  await page.waitForFunction(()=>document.querySelectorAll('.attachment-preview').length===2);
+  assert.equal(await list.count(),3);
+  await draft.last().click();
+  await checkPhoto(1,2,draft);
+  await page.keyboard.press('ArrowLeft');
+  await checkPhoto(0,2,draft);
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({state:'detached'});
+  await page.evaluate(()=>StarAttachments.replace([]));
   await page.evaluate(()=>{
    const huge=new Blob([new Uint8Array(1_000_000)]);
    const exact=new File(Array(500).fill(huge),'exact.dmg');
@@ -350,7 +400,7 @@ async function check(browser,width){
   await viewer.waitFor({state:'detached'});
   assert.equal(requests.length,1);
   assert.deepEqual(errors,[]);
-  console.log('Passed attachments, gallery, swipe, keyboard, guest reload, cloud history, owner changes, 20/21 images and 500 MB boundary at width',width);
+  console.log('Passed attachments, draft and sent galleries, swipe, keyboard, guest reload, cloud history, owner changes, 20/21 images and 500 MB boundary at width',width);
  }catch(e){console.error(errors,await page.locator('#error').textContent());throw e;}
  finally{reply();await page.close();}
 }

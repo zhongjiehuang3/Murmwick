@@ -215,28 +215,39 @@ const StarAttachments=(()=>{
   const previous=container.querySelector('.attachment-list'),position=previous?.scrollLeft||0;
   const added=files.length>(previous?.childElementCount||0);
   container.replaceChildren();
+  if(typeof StarChatFiles!=='undefined')StarChatFiles.checkViewer();
   container.hidden=!files.length||(!chat&&$('task').value!=='image');
   if(container.hidden)return;
   const list=element('div',undefined,'attachment-list');
   container.append(list);
-  const notes=new Set();
+  const notes=new Set(),photos=[];
   for(const [index,{file,kind,limit}] of plan(files).entries()){
    const chip=element('div',undefined,'attachment-chip');
    const name=element('span',undefined,'attachment-name');name.textContent=file.name;
    chip.title=file.name+' · '+sizeLabel(file.size);
    if(kind==='image'){
     if(!previews.has(file))previews.set(file,URL.createObjectURL(file));
-    const img=element('img');img.alt=file.name;img.draggable=false;img.decoding='async';
+    const photo={file,url:previews.get(file)};
+    photos.push(photo);
+    const preview=element('button',undefined,'attachment-preview');
+    preview.type='button';
+    preview.setAttribute('aria-label',t('查看图片 {0}',photos.length)+' · '+file.name);
+    preview.onclick=()=>{
+     const draft=current,epoch=accountIdentityRevision;
+     StarChatFiles.previewDraft(photos.filter(p=>!unreadable.has(p.file)),photo,
+      ()=>list.isConnected&&current===draft&&epoch===accountIdentityRevision);
+    };
+    const img=element('img');img.alt='';img.draggable=false;img.decoding='async';
     chip.classList.add('attachment-photo');
     img.onerror=()=>{
      if(!chip.isConnected||previews.get(file)!==img.src)return;
-     unreadable.add(file);img.remove();chip.classList.remove('attachment-photo');
+     unreadable.add(file);preview.remove();chip.classList.remove('attachment-photo');
      if(chat){
       notes.add(t('仅附加原件，模型无法读取内容：{0}',file.name));
       renderNotes();
      }
     };
-    img.src=previews.get(file);chip.append(img);
+    img.src=photo.url;preview.append(img);chip.append(preview);
    }
    const info=element('span',undefined,'attachment-info');
    info.append(name,element('small',sizeLabel(file.size)));
