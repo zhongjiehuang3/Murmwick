@@ -336,14 +336,14 @@ async function initCloudSession(){if(!accountEmail)return false;const email=acco
 let serverIdentityState='connecting',serverIdentityRequest=0;
 function renderServerIdentity(){
  const badge=$('serverBadge');badge.hidden=false;
- const confirmed=serverIdentityState==='connected'&&(displayedServerId===1||displayedServerId===2||displayedServerId===3);
+ const confirmed=serverIdentityState==='connected'&&(displayedServerId===1||displayedServerId===2||displayedServerId===3||displayedServerId===4);
  badge.textContent=confirmed?(language==='en'?`Connected to server ${displayedServerId}`:`当前连接服务器 ${displayedServerId}`):(serverIdentityState==='connecting'?(language==='en'?'Connecting to server':'正在连接服务器'):(language==='en'?'Server unavailable':'服务器暂不可用'));
  badge.classList.toggle('is-connected',confirmed);
  if(confirmed)badge.dataset.serverId=String(displayedServerId);else delete badge.dataset.serverId;
 }
 async function loadServerIdentity(){
  const request=++serverIdentityRequest;displayedServerId=null;serverIdentityState='connecting';renderServerIdentity();
- try{const response=await fetch('api/server',{cache:'no-store',credentials:'same-origin'});if(!response.ok)throw Error('Unavailable');const info=await response.json();if(info.serverId!==1&&info.serverId!==2&&info.serverId!==3)throw Error('Invalid identity');if(request!==serverIdentityRequest)return;displayedServerId=info.serverId;serverIdentityState='connected';}
+ try{const response=await fetch('api/server',{cache:'no-store',credentials:'same-origin'});if(!response.ok)throw Error('Unavailable');const info=await response.json();if(info.serverId!==1&&info.serverId!==2&&info.serverId!==3&&info.serverId!==4)throw Error('Invalid identity');if(request!==serverIdentityRequest)return;displayedServerId=info.serverId;serverIdentityState='connected';}
  catch{if(request!==serverIdentityRequest)return;displayedServerId=null;serverIdentityState='unavailable';}
  renderServerIdentity();
 }

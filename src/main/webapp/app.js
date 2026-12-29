@@ -1037,7 +1037,21 @@ async function init() {
   if(!accountEmail){await guestInitialization;for(const [provider,key] of StarStore.loadKeys())keys.set(provider,key);}
   let cloudLoaded=false;if(accountEmail){try{cloudLoaded=await initCloudSession();}catch(error){showError(error.message);return;}}
   const restored=cloudLoaded?null:StarStore.loadHistory();
-  if(cloudLoaded){}else if(restored){chats=restored.chats;current=undefined;activateChat(chats.find(c=>c.id===restored.currentId)||chats[0]);}else newChat();
+  // A guest can type while account and history requests are still in flight.
+  // Keep new input separate from restored conversations and signed-in accounts.
+  const earlyGuestDraft=!cloudLoaded&&!accountEmail&&!current ? $('prompt').value : '';
+  if(earlyGuestDraft){
+    chats=restored?.chats||[];
+    const draft={id:crypto.randomUUID(),title:t("新的对话"),messages:[],draft:earlyGuestDraft};
+    chats.unshift(draft);
+    activateChat(draft);
+  }else if(!cloudLoaded){
+    if(restored){
+      chats=restored.chats;
+      current=undefined;
+      activateChat(chats.find(c=>c.id===restored.currentId)||chats[0]);
+    }else newChat();
+  }
   try {
     const catalogResult=await catalogRequest;if(catalogResult.error)throw catalogResult.error;
     rawCatalog = catalogResult.data; catalog=localizedCatalog(rawCatalog); providers=catalog.providers; setupLibrary(); $('provider').replaceChildren(...providers.map(p => new Option(p.name, p.id)));
@@ -1048,6 +1062,7 @@ async function init() {
     ready = true; $('provider').disabled = false; $('browseModels').disabled=false; if(providers.some(p=>p.id===restoredSelection.provider))$('provider').value=restoredSelection.provider;selectProvider(settings.get($('provider').value));
     $('serviceStatus').classList.add('online'); $('serviceStatus').lastChild.textContent = t(" 服务已就绪");
     document.dispatchEvent(new CustomEvent('murmwick:ready'));
+    if(earlyGuestDraft&&!accountEmail&&typeof scheduleHistorySave==='function')scheduleHistorySave();
     if (publicInsecure) showError(t("请通过 https://murmwick.zhongjiehuang.com 访问后填写密钥。"));
   } catch (error) { showError(error.message); $('serviceStatus').lastChild.textContent = t(" 连接失败"); }
 }
