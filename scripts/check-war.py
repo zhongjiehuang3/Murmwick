@@ -25,9 +25,7 @@ def check(artifact):
             raise SystemExit("Duplicate entries in WAR")
         embedded = {n[len(PREFIX) :] for n in names if n.startswith(PREFIX) and not n.endswith("/")}
         if not files or embedded != files.keys():
-            raise SystemExit(
-                f"Unexpected source inventory in WAR: {sorted(embedded ^ files.keys())}"
-            )
+            raise SystemExit(f"Unexpected source inventory in WAR: {sorted(embedded ^ files.keys())}")
         stale = []
         for name, source in files.items():
             expected = source.read_bytes()

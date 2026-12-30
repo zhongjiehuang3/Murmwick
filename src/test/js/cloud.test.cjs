@@ -444,7 +444,7 @@ test('a delayed older request cannot replace the more recent page', async () => 
   assert.equal(f.element('fileLibraryPageInfo').textContent, '101–200 of 6000 files · Page 2 of 60');
 });
 test('server badge only displays an explicit allowed server number', async () => {
-  for (const id of [1, 2, 3]) {
+  for (const id of [1, 2, 3, 4]) {
     const f = fixture(() => page(1), { serverId: id });
     await f.run('loadServerIdentity()');
     const badge = f.element('serverBadge');
@@ -457,7 +457,8 @@ test('server badge only displays an explicit allowed server number', async () =>
   }
   for (const invalid of [
     { serverId: 0 },
-    { serverId: 4 },
+    { serverId: 5 },
+    { serverId: '4' },
     { serverId: 10 },
     { serverId: '2' },
     { serverId: '3' },
@@ -1977,4 +1978,14 @@ test('a single lost health probe, a pending write and stale responses cannot fli
   f.run('fetch=async()=>({ok:true,json:async()=>({status:"ready"})})');
   await check();
   assert.equal(banner.hidden, true);
+});
+test('saved chats distinguish a spoken user request and search-only links after reload',()=>{
+  const {run}=fixture();
+  const spoken=run("cleanMessage({role:'user',content:'请记住我平时喜欢散步',seconds:'realtime',model:'gpt-live-1.2'})");
+  assert.equal(spoken.seconds,'realtime');
+  assert.equal(spoken.memorySource,undefined);
+  const links=run("cleanMessage({role:'assistant',content:'Results',details:{webSearchUsed:true,webCitations:[{url:'https://example.org/a',title:'A',retrieved:true},{url:'https://example.org/b',title:'B',type:'url_citation'}]}}).details.webCitations");
+  assert.equal(links[0].retrieved,true);
+  assert.equal(links[1].retrieved,undefined);
+  assert.equal(links[1].type,'url_citation');
 });

@@ -37,16 +37,24 @@ def digest(file):
 def metadata(source):
     manifest = json.loads((source / MANIFEST).read_text(encoding="utf-8-sig"))
     version = manifest["version"]
-    if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
-            or manifest["platform"] != "windows" or manifest["architecture"] != "x64"
-            or manifest["asset"] != ASSET or manifest["bytes"] != (source / ASSET).stat().st_size
-            or (source / CHECKSUM).read_text(encoding="ascii").split() != [manifest["sha256"], ASSET]
-            or digest(source / ASSET) != manifest["sha256"]):
+    if (
+        not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+        or manifest["platform"] != "windows"
+        or manifest["architecture"] != "x64"
+        or manifest["asset"] != ASSET
+        or manifest["bytes"] != (source / ASSET).stat().st_size
+        or (source / CHECKSUM).read_text(encoding="ascii").split() != [manifest["sha256"], ASSET]
+        or digest(source / ASSET) != manifest["sha256"]
+    ):
         raise SystemExit("Windows release files did not match the manifest.")
     if "sourceAsset" in manifest:
-        if (manifest["sourceAsset"] != SOURCE or manifest["sourceBytes"] != (source / SOURCE).stat().st_size
-                or (source / SOURCE_CHECKSUM).read_text(encoding="ascii").split() != [manifest["sourceSha256"], SOURCE]
-                or digest(source / SOURCE) != manifest["sourceSha256"]):
+        if (
+            manifest["sourceAsset"] != SOURCE
+            or manifest["sourceBytes"] != (source / SOURCE).stat().st_size
+            or (source / SOURCE_CHECKSUM).read_text(encoding="ascii").split()
+            != [manifest["sourceSha256"], SOURCE]
+            or digest(source / SOURCE) != manifest["sourceSha256"]
+        ):
             raise SystemExit("Windows source archive did not match the manifest.")
     return manifest
 
@@ -61,8 +69,20 @@ def bundle_source(assets, repository):
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise SystemExit("Expected an exact source commit from the verified Windows build.")
     with tempfile.NamedTemporaryFile(prefix=".source-", suffix=".zip", dir=assets) as temporary:
-        subprocess.run(["git", "-C", str(repository), "archive", "--format=zip",
-                        "--output=" + temporary.name, commit, "desktop", "src/main/resources/catalog.json"], check=True)
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repository),
+                "archive",
+                "--format=zip",
+                "--output=" + temporary.name,
+                commit,
+                "desktop",
+                "src/main/resources/catalog.json",
+            ],
+            check=True,
+        )
         with zipfile.ZipFile(temporary.name, "a", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("SOURCE-COMMIT.txt", commit + "\n")
         path = assets / SOURCE
@@ -70,7 +90,9 @@ def bundle_source(assets, repository):
     sha = digest(path)
     (assets / SOURCE_CHECKSUM).write_text(f"{sha}  {SOURCE}\n", encoding="ascii")
     release.update(sourceAsset=SOURCE, sourceSha256=sha, sourceBytes=path.stat().st_size)
-    (assets / MANIFEST).write_text(json.dumps(release, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (assets / MANIFEST).write_text(
+        json.dumps(release, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     metadata(assets)
     print(f"{SOURCE} · {path.stat().st_size} bytes · {sha}")
 
@@ -128,7 +150,9 @@ def attach_qwen(downloads, archive, source, assets, group):
     if license_file.is_symlink() or digest(license_file) != license_sha:
         raise SystemExit("Invalid Qwen license in the archive.")
     public_license = target.with_name("LICENSE.txt")
-    if public_license.is_symlink() or (public_license.exists() and not public_license.samefile(license_file)):
+    if public_license.is_symlink() or (
+        public_license.exists() and not public_license.samefile(license_file)
+    ):
         raise SystemExit("Unexpected public Qwen license.")
     if not public_license.exists():
         os.link(license_file, public_license)
@@ -206,15 +230,22 @@ def publish_locked(args, group):
     landing = downloads / "index.html"
     if args.page:
         page = args.page.read_bytes()
-        expected_links = [f'href="{PREVIEW_PATH}/{asset}"'.encode("ascii") for asset in (ASSET, CHECKSUM)]
+        expected_links = [
+            f'href="{PREVIEW_PATH}/{asset}"'.encode("ascii") for asset in (ASSET, CHECKSUM)
+        ]
         if any(page.count(link) not in (1, 2) for link in expected_links) or landing.is_symlink():
             raise SystemExit("The page must link to the verified Windows preview and its checksum.")
         if SOURCE.encode("ascii") in page and "sourceAsset" not in release:
             raise SystemExit("The download page needs the source archive from the verified release.")
-        if "sourceAsset" in release and any(page.count(f'href="{PREVIEW_PATH}/{asset}"'.encode("ascii")) != 1
-                                             for asset in (SOURCE, SOURCE_CHECKSUM)):
+        if "sourceAsset" in release and any(
+            page.count(f'href="{PREVIEW_PATH}/{asset}"'.encode("ascii")) != 1
+            for asset in (SOURCE, SOURCE_CHECKSUM)
+        ):
             raise SystemExit("The page must link to the Windows source archive and its checksum.")
-        for name, reference in (("download.css", b'href="download.css"'), ("download.js", b'src="download.js"')):
+        for name, reference in (
+            ("download.css", b'href="download.css"'),
+            ("download.js", b'src="download.js"'),
+        ):
             if reference in page and (file := args.page.with_name(name)).is_file():
                 target = downloads / name
                 if target.is_symlink():
@@ -268,12 +299,22 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--webapp", type=Path, default=Path("/var/lib/tomcat/webapps/murmwick"))
-    parser.add_argument("--archive", type=Path, default=Path("/var/lib/application-cluster/murmwick-windows-releases"))
+    parser.add_argument(
+        "--archive", type=Path, default=Path("/var/lib/application-cluster/murmwick-windows-releases")
+    )
     parser.add_argument("--page", type=Path)
-    parser.add_argument("--qwen-model", type=Path, help="Mirror the pinned optional offline model beside the Windows download")
+    parser.add_argument(
+        "--qwen-model",
+        type=Path,
+        help="Mirror the pinned optional offline model beside the Windows download",
+    )
     parser.add_argument("--expect-page-sha256")
-    parser.add_argument("--expect-preview-sha256", help="Current installer digest when changing the preview")
-    parser.add_argument("--source-tree", type=Path, help="Package a Windows source ZIP from the verified build's commit")
+    parser.add_argument(
+        "--expect-preview-sha256", help="Current installer digest when changing the preview"
+    )
+    parser.add_argument(
+        "--source-tree", type=Path, help="Package a Windows source ZIP from the verified build's commit"
+    )
     options = parser.parse_args()
     if options.source_tree:
         bundle_source(options.assets, options.source_tree)

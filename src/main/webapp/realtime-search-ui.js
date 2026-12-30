@@ -29,5 +29,33 @@ function handle(event,state,{notice,t}){
 }
 function attach(message,state,responseId){const pending=state?.pendingWebSearch;if(!pending?.completed||!pending.responseId||pending.responseId!==responseId||message?.role!=='assistant')return;message.details={...(message.details||{}),webSearchUsed:true,webCitations:pending.citations,...(pending.realtimeSource==='oai-weather'?{realtimeSource:'oai-weather'}:{})};state.pendingWebSearch=null;}
 function clear(state){if(state)state.pendingWebSearch=null;}
-const api={safeCitation,handle,attach,clear};root.StarRealtimeSearch=api;if(typeof module==='object'&&module.exports)module.exports=api;
+// Older Live chats saved the spoken preview, sources and final text as
+// separate replies. Project only that exact sequence. Never rewrite storage.
+const joined=new WeakMap();
+function history(messages){
+ const live=m=>m?.role==='assistant'&&m.model==='gpt-live-1.2'&&m.content?.trim()&&!m.incomplete&&!m.stopped;
+ const card=m=>live(m)&&m.details?.webSearchUsed&&Array.isArray(m.details.webCitations)&&
+   ['Web search sources','联网搜索来源'].includes(m.content.trim());
+ let result;
+ for(let i=0;i<messages.length;i++){
+  const source=messages[i],answer=messages[i+1];
+  if(!card(source)||!live(answer)||card(answer)){result?.push(source);continue;}
+  const links=source.details.webCitations.slice(0,10).map(safeCitation).filter(Boolean);
+  if(!links.length){result?.push(source);continue;}
+  result??=messages.slice(0,i);
+  const before=result.at(-1);
+  const preview=live(before)&&!before.details&&result.at(-2)?.role==='user'?result.pop():null;
+  let view=joined.get(answer);
+  if(!view||view.source!==source||view.preview!==preview||view.message.content!==answer.content){
+   const message={...answer,livePreview:preview?.content,details:{...answer.details,webSearchUsed:true,
+    webCitations:[...links,...(answer.details?.webCitations||[])]}};
+   view={source,preview,message};
+   joined.set(answer,view);
+  }
+  result.push(view.message);
+  i++;
+ }
+ return result||messages;
+}
+const api={safeCitation,handle,attach,clear,history};root.StarRealtimeSearch=api;if(typeof module==='object'&&module.exports)module.exports=api;
 })(globalThis);

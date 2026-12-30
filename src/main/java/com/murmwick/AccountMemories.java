@@ -97,13 +97,11 @@ final class AccountMemories {
     // operation and confirm saved user-message provenance before invoking it.
     // Prefer local singletons over an accumulating list of contradictory preferences.
     static ObjectNode saveDirect(Connection c,long user,String generation,long expected,String input,byte[] key)throws SQLException,GeneralSecurityException{
-        var entries=MemoryExtractor.extract(input);
-        boolean explicit=input.matches("(?iu)^(?:(?:请)?记(?:住|得)|(?:please )?remember ).+");
-        if(entries.isEmpty()&&explicit&&SemanticMemoryExtractor.eligibleInput(input.replaceFirst("^(?:请)?记(?:住|得)[：:,， ]*",""))!=null){
-            String note=input.replaceFirst("(?iu)^(?:(?:请)?记(?:住|得)[：:,， ]*|(?:please )?remember (?:that )?)","");
-            return saveValidated(c,user,generation,expected,List.of(new MemoryExtractor.Candidate("FACT",note)),key,null);
-        }
-        return save(c,user,generation,expected,entries,key).put("recognized",!entries.isEmpty()||explicit);
+        String note=SemanticMemoryExtractor.explicitNote(input);
+        var entries=MemoryExtractor.extract(note==null?input:note);
+        if(entries.isEmpty()&&note!=null)
+            return saveValidated(c,user,generation,expected,List.of(new MemoryExtractor.Candidate("FACT",note)),key,null).put("recognized",true);
+        return save(c,user,generation,expected,entries,key).put("recognized",!entries.isEmpty());
     }
     static ObjectNode saveSemantic(Connection c,long user,String generation,long expected,String userInput,String providerReply,byte[] key)throws SQLException,GeneralSecurityException,java.io.IOException{
         return saveValidated(c,user,generation,expected,SemanticMemoryExtractor.validate(userInput,providerReply),key,null);

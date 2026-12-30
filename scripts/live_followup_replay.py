@@ -76,7 +76,10 @@ class FollowupTiming:
                     if status == "completed":
                         self.result_ready_at = at
         elif kind == "session.output_transcript.delta" and self.reasoning_status != "thinking":
-            text = event.get("delta", "")
+            if "delta" in event:
+                text = event["delta"]
+            else:
+                text = ""
             self.transcript += text
             if text.strip():
                 self.last_text_at = at
@@ -94,7 +97,10 @@ class FollowupTiming:
         text = re.sub(r"\s+", "", self.transcript)
         if ANSWER.search(text):
             return True
-        return self.result_ready_at is not None and len(ACKNOWLEDGMENT.sub("", text).strip("。！!?.,，")) >= 12
+        return (
+            self.result_ready_at is not None
+            and len(ACKNOWLEDGMENT.sub("", text).strip("。！!?.,，")) >= 12
+        )
 
     def _phase(self, at):
         if self.input_sent_at is None:
@@ -113,8 +119,13 @@ class FollowupTiming:
         return "playback", "waiting_for_quiet"
 
     def poll(self, at):
-        if (self.input_sent_at is not None and self.reasoning_status != "thinking" and
-                self.last_audible_end is not None and self.last_text_at is not None and self._has_answer()):
+        if (
+            self.input_sent_at is not None
+            and self.reasoning_status != "thinking"
+            and self.last_audible_end is not None
+            and self.last_text_at is not None
+            and self._has_answer()
+        ):
             finished_at = max(self.last_audible_end, self.last_text_at, self.input_sent_at) + self.quiet
             if finished_at <= min(at, self.deadline):
                 return self.report(finished_at, "completed")
@@ -126,7 +137,9 @@ class FollowupTiming:
         phase, detail = self._phase(at)
 
         def relative(value):
-            return None if value is None else round(value - self.started_at, 3)
+            if value is None:
+                return None
+            return round(value - self.started_at, 3)
 
         return {
             "status": status,
@@ -151,12 +164,18 @@ def read_trace(path):
 
 
 def final_turn_start(trace):
-    return next(turn["wall_ms"] / 1000 for turn in reversed(trace["injected"]) if turn["sample"] == "follow-zh")
+    return next(
+        turn["wall_ms"] / 1000 for turn in reversed(trace["injected"]) if turn["sample"] == "follow-zh"
+    )
 
 
 def frames_from_wav(path, earliest=0):
     with wave.open(str(path), "rb") as recording:
-        if (recording.getframerate(), recording.getsampwidth(), recording.getnchannels()) != (SAMPLE_RATE, 2, 1):
+        if (recording.getframerate(), recording.getsampwidth(), recording.getnchannels()) != (
+            SAMPLE_RATE,
+            2,
+            1,
+        ):
             raise ValueError(f"{path} must be 24 kHz mono 16-bit PCM")
         frame_size = SAMPLE_RATE // 10
         first_frame = min(recording.getnframes(), max(0, int(earliest * 10) * frame_size))
@@ -169,13 +188,18 @@ def frames_from_wav(path, earliest=0):
 
 
 def timeline(trace, wav, start):
-    timed_audio = any(e["type"] == "session.output_audio.delta" and "pcm_bytes" in e for e in trace["trace"])
+    timed_audio = any(
+        e["type"] == "session.output_audio.delta" and "pcm_bytes" in e for e in trace["trace"]
+    )
     events = [(e["time_ms"] / 1000, e) for e in trace["trace"] if e["time_ms"] / 1000 >= start]
     if not timed_audio:
         # Early captures saved PCM in a separate WAV without packet timestamps.
         ready_at = next(e["time_ms"] / 1000 for e in trace["trace"] if e["type"] == "murmwick.ready")
-        events.extend((ready_at + at, {"type": "pcm", "duration": duration, "audible": audible})
-                      for at, duration, audible in frames_from_wav(wav, start - ready_at) if ready_at + at >= start)
+        events.extend(
+            (ready_at + at, {"type": "pcm", "duration": duration, "audible": audible})
+            for at, duration, audible in frames_from_wav(wav, start - ready_at)
+            if ready_at + at >= start
+        )
     return sorted(events, key=lambda item: item[0])
 
 
@@ -194,7 +218,10 @@ def replay(events, start, sent_at, limit, end=None):
             timing.input_sent(at)
         else:
             timing.event(at, event)
-    stop_at = timing.deadline if end is None else end
+    if end is None:
+        stop_at = timing.deadline
+    else:
+        stop_at = end
     return timing.poll(stop_at) or timing.report(stop_at, "recording_ended")
 
 
@@ -213,16 +240,29 @@ def replay_cases(original_path, answer_path, question_audio, limit, mock_delay):
     original = timeline(trace, original_path.with_suffix(".wav"), start)
     sent_offset = (trace.get("followup") or {}).get("question_audio_sent_s")
     sent_at = start + (sent_offset if sent_offset is not None else input_duration(question_audio))
-    thinking_at, thinking = next((at, e) for at, e in original
-                                 if e["type"] == "murmwick.live_reasoning" and e["status"] == "thinking")
+    thinking_at, thinking = next(
+        (at, e)
+        for at, e in original
+        if e["type"] == "murmwick.live_reasoning" and e["status"] == "thinking"
+    )
     ready_at = thinking_at + mock_delay
-    completed = {"type": "murmwick.live_reasoning", "status": "completed", "delegationId": thinking["delegationId"]}
+    completed = {
+        "type": "murmwick.live_reasoning",
+        "status": "completed",
+        "delegationId": thinking["delegationId"],
+    }
 
     answer_trace = read_trace(answer_path)
     answer = timeline(answer_trace, answer_path.with_suffix(".wav"), final_turn_start(answer_trace))
-    release_at = next(at for at, e in answer if e["type"] == "murmwick.live_reasoning" and e["status"] == "completed")
-    reply = [(ready_at + at - release_at, e) for at, e in answer if at >= release_at and
-             e["type"] in ("session.output_transcript.delta", "session.output_audio.delta", "pcm")]
+    release_at = next(
+        at for at, e in answer if e["type"] == "murmwick.live_reasoning" and e["status"] == "completed"
+    )
+    reply = [
+        (ready_at + at - release_at, e)
+        for at, e in answer
+        if at >= release_at
+        and e["type"] in ("session.output_transcript.delta", "session.output_audio.delta", "pcm")
+    ]
     with_result = [*original, (ready_at, completed)]
     return {
         "original_recording": replay(original, start, sent_at, limit, trace["session_s"]),
@@ -235,14 +275,27 @@ def replay_cases(original_path, answer_path, question_audio, limit, mock_delay):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("original", type=Path, help="Pro trace JSON, next to its output WAV")
-    parser.add_argument("answer", type=Path, help="completed trace JSON and WAV to use as the simulated answer")
-    parser.add_argument("--question-audio", type=Path, help="the recorded follow-up input WAV (default: follow-zh.wav)")
-    parser.add_argument("--limit", type=float, default=DEFAULT_LIMIT, help="final turn timeout in seconds")
-    parser.add_argument("--mock-delay", type=float, default=30.0, help="seconds from delegation to the simulated result")
+    parser.add_argument(
+        "answer", type=Path, help="completed trace JSON and WAV to use as the simulated answer"
+    )
+    parser.add_argument(
+        "--question-audio", type=Path, help="the recorded follow-up input WAV (default: follow-zh.wav)"
+    )
+    parser.add_argument(
+        "--limit", type=float, default=DEFAULT_LIMIT, help="final turn timeout in seconds"
+    )
+    parser.add_argument(
+        "--mock-delay", type=float, default=30.0, help="seconds from delegation to the simulated result"
+    )
     parser.add_argument("--output", type=Path, help="optional path for the JSON report")
     args = parser.parse_args(argv)
-    report = replay_cases(args.original, args.answer, args.question_audio or args.original.with_name("follow-zh.wav"),
-                          args.limit, args.mock_delay)
+    report = replay_cases(
+        args.original,
+        args.answer,
+        args.question_audio or args.original.with_name("follow-zh.wav"),
+        args.limit,
+        args.mock_delay,
+    )
     data = json.dumps(report, ensure_ascii=False, indent=2)
     if args.output:
         args.output.write_text(data + "\n", encoding="utf-8")

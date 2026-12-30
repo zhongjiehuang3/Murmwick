@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only checks for a Murmwick release on either production application host."""
+"""Read-only checks for a Murmwick release on each production application host."""
 
 import argparse
 import hashlib
@@ -52,8 +52,11 @@ def check_pins(candidate):
     print(f"All {len(pins)} monitored artifacts and the candidate digest match the release review.")
 
 
-def get(app, path):
+def get(app, path, node):
     host = f"{app}.zhongjiehuang.com"
+    # Select the node like the public switcher. Connecting to loopback
+    # alone does not select the Tokyo cache or the local application.
+    timeout = 60 if node == 4 and path == "cluster-health" else 15
     raw = subprocess.check_output(
         [
             "curl",
@@ -62,9 +65,11 @@ def get(app, path):
             "--silent",
             "--show-error",
             "--max-time",
-            "15",
+            str(timeout),
             "--noproxy",
             "*",
+            "--cookie",
+            f"__Host-zh-node={node}",
             "--resolve",
             f"{host}:443:127.0.0.1",
             f"https://{host}/api/{path}",
@@ -81,7 +86,7 @@ def main():
     args = parser.parse_args()
     config = json.loads((CLUSTER / "entry-formal.json").read_bytes())
     node = config["nodeId"]
-    require(node in (1, 2), "Unexpected application node.")
+    require(node in (1, 2, 4), "Unexpected application node.")
     if args.candidate_sha256 is not None:
         require(node == 2, "Run the candidate check on server 2.")
         check_pins(args.candidate_sha256)
@@ -96,9 +101,9 @@ def main():
     for name in (*APPLICATIONS, "portfolio"):
         require(node in status["healthyNodeIds"][name], f"{name} unavailable on node {node}.")
     for app in APPLICATIONS:
-        require(get(app, "server")["serverId"] == node, f"{app} returned an unexpected node.")
-        require(get(app, "cluster-health")["status"] == "ready", f"{app} is not ready.")
-    require(get("www", "portfolio-rates"), "Empty portfolio rates response.")
+        require(get(app, "server", node)["serverId"] == node, f"{app} returned an unexpected node.")
+        require(get(app, "cluster-health", node)["status"] == "ready", f"{app} is not ready.")
+    require(get("www", "portfolio-rates", node), "Empty portfolio rates response.")
     print(f"Node {node} passed admission and HTTPS checks. WAR SHA-256 {current}")
 
 

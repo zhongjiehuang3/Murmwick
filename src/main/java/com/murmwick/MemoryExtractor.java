@@ -32,8 +32,28 @@ final class MemoryExtractor {
         if(input==null||input.length()>300||input.indexOf('\n')>=0||input.indexOf('\r')>=0)return List.of();
         String value=Normalizer.normalize(input,Normalizer.Form.NFKC).trim();
         if(value.isEmpty()||value.codePoints().anyMatch(Character::isISOControl)||SENSITIVE.matcher(value).find())return List.of();
+        // Ordinary edits like "回答短一些" apply within the chat. Only an
+        // explicit ongoing preference changes the cross-chat singleton.
+        String preference=value.replaceFirst("^(?:更正一下|纠正一下|改一下|说错了)[,: ]*","")
+            .replaceFirst("^(?:请)?(?:帮我)?(?:记住|记下|记一下)[,: ]*","")
+            .replaceFirst("[, ]*(?:请)?(?:帮我)?(?:记住|记下|记一下)[。.!]?$","")
+            .replaceAll("[。.! ]+$","").toLowerCase(Locale.ROOT);
+        if(preference.matches("^(?:(?:我希望|我喜欢|我习惯)(?:你)?|(?:请)?(?:以后|今后|往后|从现在起|从现在开始)[, ]*(?:请)?(?:你)?(?:都)?).+")){
+            String style=preference.replaceFirst("^(?:(?:我希望|我喜欢|我习惯)(?:你)?|(?:请)?(?:以后|今后|往后|从现在起|从现在开始)[, ]*(?:请)?(?:你)?(?:都)?)","")
+                .replaceFirst("^(?:回答|回复|讲|说话|说|解释)(?:时|得)?(?:都)?","")
+                .replaceFirst("^(?:尽量|稍微|再|更)","").replaceFirst("(?:一?点儿?|一些|些)?(?:回答|回复|讲|说)?(?:就好|就行|吧)?$","");
+            if(style.matches("短|简短|简洁|精简|简明|简练|讲重点|只说重点|说重点|只说结论|别啰嗦|长话短说|重点"))
+                return List.of(new Candidate("RESPONSE_STYLE","简洁"));
+            if(style.matches("详细|详尽|细致|具体|展开"))return List.of(new Candidate("RESPONSE_STYLE","详细"));
+        }
+        if(preference.matches("from now on,? (?:please )?(?:keep (?:it|your (?:answers|replies)) (?:short|brief|concise)|be (?:brief|concise))"))
+            return List.of(new Candidate("RESPONSE_STYLE","简洁"));
         value=value.replaceFirst("(?iu)^(?:(?:请)?记(?:住|得)[,:，： ]*|(?:please )?remember (?:that )?)","")
-            .replaceFirst("^(?:今后|以后|从现在开始)[, ]*(?:请)?","请")
+            .replaceFirst("^(?:更正一下|纠正一下|改一下|说错了)[,: ]*","")
+            .replaceFirst("^(?:今后|以后|往后|接下来|从现在起|从现在开始)[, ]*(?:请)?(?:你)?(?:都)?(?:改成|改为)?","请")
+            .replaceFirst("^请(?:回答|回复)(?:我)?(?:时)?(?:都)?(?:用|使用)","请用")
+            .replaceFirst("^请(?:回答|回复)(?:我)?(?:时)?(?:尽量)?(简短|简洁|详细)(?:一?点|一些|些)?$","请$1回答")
+            .replaceFirst("^请(简短|简洁|详细)(?:一?点|一些|些)$","请$1回答")
             .replaceFirst("^请叫我","请称呼我");
         Matcher name=NAME_ZH.matcher(value);
         if(!name.matches())name=NAME_EN.matcher(value);

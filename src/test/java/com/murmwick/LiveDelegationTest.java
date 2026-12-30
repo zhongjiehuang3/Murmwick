@@ -606,6 +606,33 @@ class LiveDelegationTest {
     }
 
     @Test
+    void terminalOnlyAnswersIncludePublicTextAndNeverReplayOrReviveAFailure() throws Exception {
+        Fixture f=new Fixture("medium");
+        var start=ModelGateway.JSON.readTree(f.up.get(0)).path("session");
+        assertTrue(start.at("/delegation/responses/instructions").asText().contains(ModelGateway.ANSWER_GUIDANCE));
+        for(String status:List.of("completed","failed","incomplete","cancelled")){
+            startHosted(f,status);
+            ObjectNode terminal=event(status.equals("completed")?"completed":"done");
+            var output=terminal.putObject("response").put("status",status).putArray("output");
+            for(String phase:List.of("commentary","final_answer")){
+                output.addObject().put("type","message").put("role","assistant").put("phase",phase)
+                    .putArray("content").addObject().put("type","output_text").put("text",phase+" "+status);
+            }
+            output.addObject().put("type","reasoning").putArray("content").addObject()
+                .put("type","output_text").put("text","private");
+            hosted(f,status,terminal);
+            hosted(f,status,terminal);
+        }
+        var replies=f.down.stream().filter(s->s.contains("\"answer\"")).toList();
+        assertEquals(1,replies.size());
+        assertEquals("final_answer completed",ModelGateway.JSON.readTree(replies.get(0)).path("answer").asText());
+        assertFalse(f.down.toString().contains("private"));
+        assertFalse(f.down.toString().contains("commentary"));
+        assertFalse(f.down.toString().contains("live_search"));
+        f.bridge.close(false);
+    }
+
+    @Test
     void failedCancelledAndSupersededTasksDoNotPublishTextOrTriggerSpeech() {
         Fixture f = new Fixture("medium");
         for (String end : List.of("failed","incomplete","cancelled","superseded")) {

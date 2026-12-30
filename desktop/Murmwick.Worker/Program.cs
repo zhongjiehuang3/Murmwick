@@ -14,7 +14,11 @@ try
             for (int i = 0; i < 60 && WindowsHost.IsRunning(WindowsHost.WorkerLockName); i++)
                 await Task.Delay(200);
         }
-        return WindowsHost.IsRunning(WindowsHost.WorkerLockName) ? 1 : 0;
+        if (WindowsHost.IsRunning(WindowsHost.WorkerLockName))
+        {
+            return 1;
+        }
+        return 0;
     }
 
     if (args.Length != 0) return 2;

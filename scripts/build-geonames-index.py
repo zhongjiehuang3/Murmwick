@@ -65,8 +65,7 @@ with tempfile.TemporaryDirectory(prefix='murmwick-geonames-') as temp:
                     len(alias) < 2
                     or len(alias) > 100
                     or not all(
-                        ('a' <= c <= 'z') or ('\u4e00' <= c <= '\u9fff') or c in " '-."
-                        for c in alias
+                        ('a' <= c <= 'z') or ('\u4e00' <= c <= '\u9fff') or c in " '-." for c in alias
                     )
                 ):
                     continue

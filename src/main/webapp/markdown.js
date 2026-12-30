@@ -25,17 +25,19 @@ function renderMarkdown(element, text, citations = [], options = {}) {
   let source=String(text||'');
   const owner=options.owner||element,previous=markdownMedia.get(owner)||[],media=[];
   let openDiagram=false;
-  const links=[];
+  // Provider offsets can be relative to a text part or count Unicode code
+  // points. Inserting Markdown at those offsets can split a URL, code or JSON.
+  // Keep the author's inline links intact and render unique sources below.
+  const links=[],seen=new Set();
   for(const c of citations) {
+    if(!c||typeof c.url!=='string'||c.url.length>4096)continue;
     let url;
     try { url=new URL(c.url); } catch { continue; }
-    if(!['http:','https:'].includes(url.protocol))continue;
+    if(!['http:','https:'].includes(url.protocol)||url.username||url.password||seen.has(url.href))continue;
+    seen.add(url.href);
     const number=links.length+1;
-    links.push({number,url:url.href,title:String(c.title||url.hostname),end:Number(c.end_index)});
-  }
-  for(const link of [...links].sort((a,b)=>b.end-a.end)) {
-    if(Number.isInteger(link.end)&&link.end>=0&&link.end<=source.length)
-      source=source.slice(0,link.end)+` [${link.number}](${link.url.replace(/[()\s]/g,encodeURIComponent)})`+source.slice(link.end);
+    links.push({number,url:url.href,title:String(c.title||url.hostname)});
+    if(links.length===50)break;
   }
   const formulas=new Map(),images=new Map(),nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
   const token=(raw,math,display)=>({type:display?'starMathBlock':'starMathInline',raw,math,display});
@@ -117,10 +119,29 @@ function renderMarkdown(element, text, citations = [], options = {}) {
     if(typeof katex==='undefined'||item.math.length>10000){node.textContent=item.math;continue;}
     try{katex.render(item.math,node,{displayMode:item.display,throwOnError:false,trust:false,maxExpand:1000,maxSize:20,strict:'ignore'});}catch{node.textContent=item.math;}
   }
-  for(const a of element.querySelectorAll('a')) { a.target='_blank'; a.rel='noopener noreferrer'; }
+  const inlineUrls=new Set();
+  for(const a of element.querySelectorAll('a')){
+    a.target='_blank';a.rel='noopener noreferrer';
+    if(options.compactSources&&a.textContent?.trim())inlineUrls.add(a.href);
+  }
   if(links.length){
     const list=document.createElement('div');list.className='web-citations';
-    for(const link of links){const a=document.createElement('a');a.href=link.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=`[${link.number}] ${link.title}`;list.append(a);}
+    const extra=[];
+    for(const link of links){
+      const a=document.createElement('a');
+      a.href=link.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='['+link.number+'] '+link.title;
+      // Keep every citation and its original index. Fold duplicates only when
+      // the same destination is already linked in the visible answer.
+      if(inlineUrls.has(link.url))extra.push(a);
+      else list.append(a);
+    }
+    if(extra.length){
+      const block=document.createElement('details'),heading=document.createElement('summary');
+      heading.textContent=t('查看正文引用的出处（{0}）',extra.length);
+      const items=document.createElement('div');items.className='web-citations';
+      for(const item of extra)items.append(item);
+      block.append(heading,items);list.append(block);
+    }
     element.append(list);
   }
 }

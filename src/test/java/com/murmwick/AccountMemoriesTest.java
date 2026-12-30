@@ -704,4 +704,40 @@ class AccountMemoriesTest {
             assertTrue(AccountMemories.promptSnapshot(c, 1, GEN, KEY).path("memories").isEmpty());
         }
     }
+
+    @Test
+    void naturalRequestsStayAccountBoundAndCorrectionsReplaceTheMatchingPreference() throws Exception {
+        try(var c=database()){
+            AccountMemories.setEnabled(c,1,GEN,0,true);
+            assertEquals(1,AccountMemories.saveDirect(c,1,GEN,1,"example.org 记住我的个人网站",KEY).path("saved").asInt());
+            assertEquals("我的个人网站是example.org",AccountMemories.state(c,1,GEN,KEY).at("/memories/0/text").asText());
+            assertEquals(0,AccountMemories.saveDirect(c,1,GEN,2,"我的个人网站是example.org，帮我记一下。",KEY).path("saved").asInt());
+            assertEquals("我的个人网站是example.org",SemanticMemoryExtractor.explicitNote("example.org，这是我的个人网站，帮我记住。"));
+            AccountMemories.saveDirect(c,1,GEN,2,"以后请用英文回复",KEY);
+            AccountMemories.saveDirect(c,1,GEN,3,"更正一下，以后都用中文回复",KEY);
+            var notes=AccountMemories.state(c,1,GEN,KEY).path("memories");
+            assertEquals(2,notes.size());assertTrue(notes.toString().contains("中文"));assertFalse(notes.toString().contains("English"));
+            for(String s:List.of("写代码时，我习惯先看最小示例","For explanations, I prefer examples","我平时喜欢徒步","对我来说，先看结论更方便","I usually work with Linux")){
+                assertNotNull(SemanticMemoryExtractor.eligibleInput(s));
+                assertEquals(1,SemanticMemoryExtractor.validate(s,"{\"kind\":\"PREFERENCE\",\"quote\":\""+s+"\"}").size());
+            }
+            for(String s:List.of("如果我喜欢咖啡，请记住","我平时用什么软件？","我的密码是abc，记住","我朋友说我喜欢猫，请记住",
+                    "我的爱好是跑步，别记住","记住我的邮箱是a@example.org","我今天用 Python，请记住","https://abc.org/?token=x 记住我的个人网站","我喜欢跑步，假设而已，请记住")){
+                assertNull(SemanticMemoryExtractor.explicitNote(s),s);
+                assertNull(SemanticMemoryExtractor.eligibleInput(s),s);
+                assertEquals(0,AccountMemories.saveDirect(c,1,GEN,4,s,KEY).path("saved").asInt(),s);
+            }
+        }
+    }
+
+
+    @Test void shortStylePersistsOnlyWithLongTermIntent() {
+        for(String x:List.of("以后都短一点","以后回答短一些。","以后你说话简短点","请以后回答尽量简明一些","今后只说结论","我希望你回复简短点","From now on, keep it brief.")){
+            assertEquals(List.of(new MemoryExtractor.Candidate("RESPONSE_STYLE","简洁")),MemoryExtractor.extract(x),x);
+        }
+        for(String x:List.of("回答短一些","这次回答短一点","他让我以后回答短一些","如果以后都短一点","我问的是短视频","短期计划","我希望你回答短一些吗？")){
+            assertTrue(MemoryExtractor.extract(x).isEmpty(),x);
+        }
+        assertEquals("详细",MemoryExtractor.extract("更正一下，以后回答详细点。").get(0).text());
+    }
 }

@@ -67,6 +67,7 @@ final class ChatStream {
         final ModelGateway.Prepared p;final Sink sink;final long started=System.nanoTime();long lastSent=started;
         final ObjectNode usage=ModelGateway.JSON.createObjectNode(),details=ModelGateway.JSON.createObjectNode();
         int characters,summaryCharacters;boolean done,finished,outputLimited;String warning="";
+        boolean commentary;
         State(ModelGateway.Prepared p,Sink sink){this.p=p;this.sink=sink;}
         void text(String value)throws IOException{
             if(value.isEmpty())return;characters+=value.length();if(characters>1000000)throw bad("回复过长，已结束连接。");
@@ -88,14 +89,19 @@ final class ChatStream {
             if(e.has("citations"))details.set("citations",e.path("citations"));
             if(p.responses){
                 if(type.startsWith("response.web_search_call."))details.put("webSearchUsed",true);
-                if(type.equals("response.output_item.done"))SearchMetadata.responses(e.path("item"),details);
+                if(type.equals("response.output_item.added"))commentary=!ModelGateway.answerMessage(e.path("item"));
+                if(type.equals("response.output_item.done")){
+                    SearchMetadata.responses(e.path("item"),details);
+                    commentary=false;
+                }
+                if(commentary && type.startsWith("response.output_text."))return;
                 if(type.equals("response.output_text.delta")||type.equals("response.refusal.delta"))text(e.path("delta").asText());
                 if(type.equals("response.reasoning_summary_text.delta")){String summary=e.path("delta").asText();summaryCharacters+=summary.length();if(summaryCharacters<=100000)sink.emit("reasoning",ModelGateway.JSON.createObjectNode().put("text",summary));}
-                if(type.equals("response.output_text.annotation.added") && e.path("annotation").path("type").asText().equals("url_citation")) details.withArray("webCitations").add(e.path("annotation"));
+                if(type.equals("response.output_text.annotation.added"))SearchMetadata.annotation(e.path("annotation"),details);
                 if(type.equals("response.output_text.delta")&&e.path("logprobs").isArray()&&(p.parameters.has("logprobs")||p.parameters.has("top_logprobs")))details.withArray("logprobs").addAll((ArrayNode)e.path("logprobs"));
                 if(type.equals("response.completed")||type.equals("response.incomplete")){
                     JsonNode r=e.path("response");if(r.path("usage").isObject())usage.setAll((ObjectNode)r.path("usage"));for(JsonNode item:r.path("output"))SearchMetadata.responses(item,details);
-                    if(characters==0)for(JsonNode item:r.path("output"))for(JsonNode part:item.path("content")){
+                    if(characters==0)for(JsonNode item:r.path("output"))if(ModelGateway.answerMessage(item))for(JsonNode part:item.path("content")){
                         if(part.path("type").asText().equals("output_text"))text(part.path("text").asText());
                         if(part.path("type").asText().equals("refusal"))text(part.path("refusal").asText());
                     }

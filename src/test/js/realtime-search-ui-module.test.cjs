@@ -85,3 +85,41 @@ test('only the recognized live weather source is attached to the matching answer
   search.attach(next, rt, 'response_next');
   assert.equal(next.details.realtimeSource, undefined);
 });
+
+test('legacy voice previews and sources are folded only into the adjacent completed Live answer',()=>{
+  const assistant=content=>({role:'assistant',model:'gpt-live-1.2',content});
+  const source={...assistant('Web search sources'),details:{webSearchUsed:true,webCitations:[
+    {url:'https://example.org/article',title:'Article'},{url:'javascript:alert(1)',title:'Bad'}]}};
+  const question={role:'user',content:'Why?'};
+  const original=[question,assistant('Let me check.'),source,assistant('A qualified answer.')];
+  const snapshot=JSON.stringify(original);
+  const view=search.history(original);
+  assert.deepEqual(view.map(m=>m.content),['Why?','A qualified answer.']);
+  assert.equal(view[1].livePreview,'Let me check.');
+  assert.equal(view[1].details.webCitations.length,1);
+  assert.equal(search.history(original)[1],view[1]);
+  assert.equal(JSON.stringify(original),snapshot);
+  for(const after of [question,{...assistant('partial'),incomplete:true},{...assistant('text'),model:'other'}]){
+    const unrelated=[question,source,after];
+    assert.equal(search.history(unrelated),unrelated);
+  }
+});
+test('consulted pages are labelled separately and unsafe results stay out of the list',()=>{
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  const source=fs.readFileSync(path.join(__dirname,'../../main/webapp/app.js'),'utf8');
+  const element=(tag,textContent)=>({tag,textContent,children:[],append(...items){this.children.push(...items);},get childElementCount(){return this.children.length;}});
+  const ctx=vm.createContext({element,StarRealtimeSearch:search,t:x=>x});
+  vm.runInContext(source.slice(source.indexOf('function appendSearchSources('),source.indexOf('function render({toBottom')),ctx);
+  const body=element('div');
+  ctx.appendSearchSources(body,{webSearchUsed:true,webCitations:[
+    {url:'https://example.org/page',title:'Page',retrieved:true},
+    {url:'https://127.0.0.1/example',title:'Private',retrieved:true},
+  ]});
+  assert.match(body.children[0].textContent,/未收到直接引文/);
+  const block=body.children[1];
+  assert.match(block.children[0].textContent,/未直接引用/);
+  const list=block.children[1];
+  assert.equal(list.childElementCount,1);
+  assert.equal(list.children[0].children[0].href,'https://example.org/page');
+  assert.equal(list.children[0].children[0].rel,'noopener noreferrer');
+});

@@ -147,3 +147,37 @@ test('a slow memory check times out and never triggers a provider call', async (
   await assert.rejects(() => ctx.api.prepareSemantic('我喜欢徒步旅行', ctx.accountEmail, 1, {}), /timed out/);
   assert.equal(ops.length, 0);
 });
+
+test('conversational statements reach consent checks, one-off and sensitive statements do not',async()=>{
+  const {ctx,calls}=harness();
+  for(const text of ['写代码时，我习惯先看最小示例','For explanations, I prefer examples','我平时主要用 Rust 开发','对我来说，先看结论更方便','example.org 记住我的个人网站','更正一下，以后都用英文回复','I usually work with Linux'])
+    assert.ok(await ctx.api.prepareSemantic(text,ctx.accountEmail,1,{}),text);
+  for(const text of ['我平时用什么语言？','他说我用中文，记住','如果我喜欢蓝色，请记住','我的密码是 abc，帮我记住','这次请用英语','我喜欢咖啡，不要记住'])
+    assert.equal(await ctx.api.prepareSemantic(text,ctx.accountEmail,1,{}),null,text);
+  assert.equal(calls.length,7);
+});
+test('voice requires a visible, unchanged, manually confirmed transcript and consent', async()=>{
+  const {ctx,ops,calls}=harness();
+  ctx.document.createElement=()=>({isConnected:true});
+  let button;
+  const body={append:b=>button=b},msg={role:'user',seconds:'realtime',content:'我喜欢散步，帮我记一下。'};
+  ctx.api.voiceSave(body,{...msg,role:'assistant'});
+  ctx.api.voiceSave(body,{...msg,content:'记住我的密码是 ABC'});
+  assert.equal(button,undefined);
+  ctx.api.voiceSave(body,msg);
+  assert.equal(calls.length,0);
+  msg.content+='今天不用。';await button.onclick();
+  assert.equal(calls.length,0);
+  msg.content='请记住我喜欢散步。';
+  ctx.api.voiceSave(body,msg);
+  let enabled=false;
+  ctx.workspaceRequest=async body=>{calls.push(body);return body.action==='listMemories'?{enabled,revision:7}:{saved:1};};
+  await button.onclick();
+  assert.deepEqual(calls.map(c=>c.action),['listMemories']);
+  enabled=true;await button.onclick();
+  assert.equal(calls[2].action,'saveLocalMemory');
+  assert.equal(calls[2].text,msg.content);
+  assert.equal(calls[2].memoryRevision,7);
+  assert.equal(calls[2].sourceChatId,undefined);
+  assert.equal(ops.length,0);
+});

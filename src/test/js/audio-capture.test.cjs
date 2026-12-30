@@ -4,7 +4,7 @@ const { test } = require('node:test'),
   path = require('node:path'),
   vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../../main/webapp/audio-capture.js'), 'utf8');
-function capture(rate) {
+function capture(rate, live=false) {
   let Processor;
   const sent = [];
   class Base {
@@ -23,7 +23,7 @@ function capture(rate) {
     Math,
   });
   vm.runInContext(source, ctx);
-  return { worklet: new Processor(), sent };
+  return { worklet: new Processor({processorOptions:{live}}), sent };
 }
 test('capture emits mono 24 kHz PCM and a local audio level at common device rates', () => {
   for (const rate of [16000, 24000, 44100, 48000]) {
@@ -49,4 +49,13 @@ test('silence stays zero and audio levels never go to the provider as text', () 
   assert.equal(sent.length, 1);
   assert.equal(sent[0].level, 0);
   assert.ok(new Uint8Array(sent[0].audio).every(x => x === 0));
+});
+
+test('live meters every 20 ms locally without changing the PCM packet rate',()=>{
+  for (const rate of [16000,24000,44100,48000]){
+    const {worklet,sent}=capture(rate,true);
+    worklet.process([[new Float32Array(rate/10).fill(0.1)]],[]);
+    assert.equal(sent.filter(m=>Math.abs(m.bargeLevel-0.1)<0.001).length,5);
+    assert.deepEqual(sent.filter(m=>m.audio).map(m=>m.audio.byteLength),[4800]);
+  }
 });

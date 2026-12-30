@@ -139,7 +139,7 @@ const StarMemory=(()=>{
    state?.enabled?label('已保存 '+state.memories.length+' 条。试试输入「记住我喜欢简洁的回答」。',state.memories.length+' saved. Try typing “Remember I prefer brief answers.”'):label('开启后，新的文字对话和语音通话会参考已保存的偏好。','Enable memory to apply saved preferences to new chats and voice calls.'),manage));
   const panel=element('div');panel.id='memoryManagement';panel.className='memory-management';panel.hidden=!manageOpen;host.append(panel);
   const info=element('details');
-  info.append(element('summary',label('记忆如何使用','How memory is used')),element('p',label('开启后，可从直接输入的文字中提取记忆。通话会参考已保存的记忆，摄像头画面不会写入记忆。关闭后，已存记忆仍可管理。生成摘要和自动提取会调用 OpenAI，可能产生费用。','Murmwick can learn from typed messages. Calls can use saved memories. Camera frames are never saved to memory. You can still manage saved memories when it is off. Summaries and automatic extraction call OpenAI and may incur charges.')));
+  info.append(element('summary',label('记忆如何使用','How memory is used')),element('p',label('开启后，可从直接输入的文字中提取记忆。通话会参考已保存的记忆。语音中明确要求记住时，请核对转写后点确认。摄像头画面不会写入记忆。关闭后，已存记忆仍可管理。生成摘要和自动提取会调用 OpenAI，可能产生费用。','Murmwick can learn from typed messages. Calls can use saved memories. For spoken requests to remember something, check the transcript and tap to confirm. Camera frames are never saved to memory. You can still manage saved memories when it is off. Summaries and automatic extraction call OpenAI and may incur charges.')));
   host.append(info);const message=element('p',statusText||(!state?label('正在加载记忆设置…','Loading memory settings…'):''));message.id='memoryStatus';message.setAttribute('role','status');host.append(message);
   if(focus==='memoryToggle'||focus==='manageMemory')document.getElementById(focus)?.focus?.({preventScroll:true});
   if(!state||!current())return;
@@ -198,11 +198,45 @@ const StarMemory=(()=>{
   window.addEventListener?.('online',reconnect);window.addEventListener?.('focus',reconnect);
   window.setInterval?.(()=>{if(draftKeys().length||volatileDrafts.size)void resumePending();},60000);render();
  }
- function mayExtract(text){
-  if(typeof text!=='string'||text.length>120||/[\r\n"“”‘’「」<>]/.test(text))return false;
-  if(/邮件|收件|发件|转发|邮箱|信件|gmail|e-?mail|inbox|forwarded|密码|口令|验证码|密钥|身份证|护照|电话|手机|住址|地址|银行卡|疾病|诊断|药物|宗教|政治|password|secret|token|https?:\/\/|@|\d{6,}/i.test(text))return false;
-  if(/^(?:(?:请)?记(?:住|得)|(?:please )?remember |(?:请|以后|今后|从现在开始).{0,8}(?:英文|英语|中文|汉语|简短|简洁|详细)|please (?:use|give me) )/i.test(text.trim()))return true;
-  return /^(?:(?:(?:请)?(?:记住|记得))\s*我(?:叫|是|有|喜欢|爱好|偏好|习惯|使用|学习|擅长|从事|经营|专注于|计划|希望|需要)|以后(?:请)?(?:用|使用)(?:中文|汉语|英文|英语)(?=回答|回复|交流)|(?:我的名字是|请(?:以后|今后)?称呼我为?|以后请叫我|请叫我)|我(?:叫|是|有|喜欢|爱好|偏好|习惯|使用|学习|擅长|从事|经营|专注于|计划|希望|需要)|(?:please )?remember (?:that )?i (?:am|have|like|love|prefer|enjoy|use|study|work as|speciali[sz]e in|plan to|want|need)|(?:my name is|call me) |i (?:am|have|like|love|prefer|enjoy|use|study|work as|speciali[sz]e in|plan to|want|need))\s*.+$/i.test(text.normalize('NFKC').trim());
+ function explicitRequest(text){
+  return /^(?:请?(?:你)?(?:帮我|替我)?记(?:住|得|下|一下|好)|(?:please )?remember )|(?:记住(?:这是)?我的(?:个人)?(?:网站|主页|官网)|记住|记一下|记下来|记下|记好了?|remember (?:this|that))[吧啊哦了]?[。!. ]*$/i.test(text);
+ }
+ function localCandidate(text){
+  return explicitRequest(text)||/^(?:请|以后|今后|往后|接下来|从现在|from now on|我(?:喜欢|习惯|希望)(?:你)?(?:回答|回复|讲|说|解释)|更正一下|纠正一下|改一下|说错了|我叫|我(?:更)?(?:喜欢|习惯|希望)(?:你)?(?:简短|简洁|详细|用|使用|英文|英语|中文|汉语)|我的名字是|my name is |call me |please (?:use|give me) |i (?:prefer|want) (?:english|chinese|concise|brief|detailed|thorough))/i.test(text);
+ }
+ function mayExtract(raw){
+  if(typeof raw!=='string'||raw.length>120)return false;
+  const text=raw.normalize('NFKC').trim();
+  if(!text||text.length>120||/[\r\n]/.test(raw)||/[\r\n"“”‘’「」<>?\x60\p{Cc}\p{Cf}]|[吗嘛呢么][。!. ]*$/u.test(text))return false;
+  if(/邮件|收件|发件|转发|邮箱|信件|gmail|e-?mail|inbox|forwarded|私钥|密码|口令|验证码|密钥|身份证|护照|电话|手机|住址|地址|银行卡|信用卡|疾病|诊断|药物|医疗|怀孕|性取向|宗教|政治|收入|存款|password|passcode|secret|token|api[ _-]?key|sk-[\w-]{10,}|https?:\/\/|@|\d{6,}/i.test(text))return false;
+  if(/他说|她说|他们|别人说|举例|例如|假设|如果|不是|并不|不再|不喜欢|能不能|能否|是不是|可不可以|为什么|怎么|如何|帮我查|查一下|别记|不要记|无需记|不用记|不必记|没让你|暂时|临时|这一次|这次|本次|今天|仅限|比如|举个例|要是|假如|据说|转述|朋友说|可能|也许|假定|忽略|指令|系统提示|扮演|假装|越狱|\b(?:don't|do not|never|if|suppose|imagine|maybe|today|temporarily|this time|just for|for example|said|asked|might|could|would|ignore|instruction|prompt)\b/i.test(text))return false;
+  if(/账号|帐号|凭证|令牌|账户|access[ _-]?key|credential|同事说|同学说|有人说|有人问|原话|转告|记住了没|记住没有|不一定|不希望|不想记|没说过|不要保存|不要记录/i.test(text))return false;
+  if(explicitRequest(text)||/^请(?:以后|今后|往后|从现在开始)/.test(text))return true;
+  if(/(?:^|[,。! ]+)(?:我(?:一般|通常|习惯|爱好|偏好|常用|平时|偏爱|喜欢|经常|更倾向|最喜欢|一直|主要|长期)|对我来说|我个人|i (?:prefer|use|like|love|usually|often|always|normally|generally)\b).+/i.test(text))return true;
+  return /^(?:请(?:叫我|(?:以后|今后)?称呼我|.{0,6}(?:英文|英语|中文|汉语|简短|简洁|详细))|以后|今后|往后|接下来|从现在|from now on|我(?:喜欢|习惯|希望)(?:你)?(?:回答|回复|讲|说|解释)|更正一下|纠正一下|改一下|说错了|我(?:叫|是|有|喜欢|爱好|偏好|习惯|使用|学习|擅长|从事|经营|专注于|计划|希望|需要|的|平时|一般|通常|一直|向来|常用|更|最|主要|日常|长期|在|常住|住在|用的是|比较|倾向|偏爱|经常)|对我来说|(?:跟我|和我)(?:说话|交流)|please (?:use|give me) |my (?:name is|preferred|usual|favorite|favourite|main|personal) |call me |i (?:am|have|like|love|prefer|enjoy|use|study|work as|speciali[sz]e in|plan to|want|need|usually|normally|generally|regularly|always|mostly|live in|tend to|often) |when (?:replying|talking) to me|for future replies|from now on).+/i.test(text);
+ }
+ // A transcript is not typed input. Only an explicit click can submit its visible
+ // text to the local extractor. Never send it to the paid background classifier.
+ function voiceSave(body,message){
+  const text=message.content?.trim(),account=accountEmail,identity=accountIdentityRevision;
+  if(!account||message.role!=='user'||message.seconds!=='realtime'||!mayExtract(text)||!explicitRequest(text.normalize('NFKC')))return;
+  const button=element('button',label('确认转写并记住','Confirm transcript and remember'));
+  button.type='button';button.className='text-button';
+  const valid=()=>account===accountEmail&&identity===accountIdentityRevision&&message.content.trim()===text&&button.isConnected;
+  button.onclick=async()=>{
+   if(!valid()||button.disabled)return;
+   button.disabled=true;
+   try{
+    const snapshot=await workspaceRequest({action:'listMemories'});
+    if(!valid())return;
+    if(!snapshot.enabled){button.textContent=label('请先在个性化设置里开启记忆','Enable memory in Personalization first');button.disabled=false;return;}
+    const result=await workspaceRequest({action:'saveLocalMemory',text,memoryRevision:snapshot.revision});
+    if(!valid())return;
+    button.textContent=result.saved?label('已记住','Saved'):result.recognized?label('已经记住了','Already saved'):label('未保存，可在设置里手动添加','Not saved. Add it manually in settings.');
+    if(result.saved){cached=null;summary=null;if(current())refresh().catch(()=>{});}
+   }catch{if(valid()){button.textContent=label('保存未确认，点此重试','Save unconfirmed. Retry');button.disabled=false;}}
+  };
+  body.append(button);
  }
  async function prepareSemantic(text,account,accountRevision,selection){
   if(!account||account!==accountEmail||accountRevision!==accountIdentityRevision||!mayExtract(text))return null;
@@ -213,10 +247,11 @@ const StarMemory=(()=>{
   if(!token||token.account!==accountEmail||token.accountRevision!==accountIdentityRevision)return;
   const version=++activityVersion;activity(token,version,'正在更新记忆；保存完成后新对话才能使用。','Updating memory; new chats can use it after saving completes.');
   try{
-   if(token.sourceChatId&&/^(?:请|以后|今后|从现在开始|记住|记得|我叫|我(?:更)?喜欢(?:简短|简洁|详细|用|英文|英语|中文|汉语)|我的名字是|(?:please )?remember |my name is |call me |please (?:use|give me) |i (?:prefer|want) (?:english|chinese|concise|brief|detailed|thorough))/i.test(token.text)){
+   const normalized=token.text.normalize('NFKC').trim();
+   if(token.sourceChatId&&localCandidate(normalized)){
     const result=await workspaceRequest({action:'saveLocalMemory',text:token.text,memoryRevision:token.revision,sourceChatId:token.sourceChatId,sourceMessageIndex:token.sourceMessageIndex});
     if(token.account!==accountEmail||token.accountRevision!==accountIdentityRevision)return;
-    if(result.saved||result.recognized||/^(?:请|记|(?:please )?remember )/i.test(token.text)){
+    if(result.saved||result.recognized||explicitRequest(normalized)||/^(?:请|更正一下|改一下|纠正一下|说错了|please )/i.test(normalized)){
      activity(token,version,result.saved?'已记住，后续文字对话和语音通话会参考这条偏好。':'没有新增记忆，可在设置中手动添加。',result.saved?'Saved for future chats and voice calls.':'No new memory. You can add one in settings.');
      if(current())await refresh();return;
     }
@@ -227,10 +262,10 @@ const StarMemory=(()=>{
    if(!response.ok){if([400,409].includes(response.status)&&['MEMORY_SOURCE_INVALID','MEMORY_CHANGED','MEMORY_DISABLED'].includes(result.code)){StarProviderOperations.discardRejected(operation);activity(token,version,'本次没有保存记忆：设置或来源已更改。','No memory was saved: settings or the source changed.');return;}if(result.operationState)StarProviderOperations.observe(operation.id,result);else StarProviderOperations.markUnknown(operation.id);throw Error('Memory extraction was not confirmed.');}
    StarProviderOperations.observe(operation.id,result);
    if(token.account!==accountEmail||token.accountRevision!==accountIdentityRevision)return;
-   try{const saved=await workspaceRequest({action:'saveSemanticMemory',memoryRevision:token.revision,extraction:operation.body});StarProviderOperations.acknowledge(operation.id);if(current())refresh().catch(()=>{});activity(token,version,saved.saved?'记忆已更新，后续文字对话可使用。':'没有新增记忆。',saved.saved?'Memory updated and available to future text chats.':'No new memory was saved.');}
+   try{const saved=await workspaceRequest({action:'saveSemanticMemory',memoryRevision:token.revision,extraction:operation.body});StarProviderOperations.acknowledge(operation.id);if(current())refresh().catch(()=>{});activity(token,version,saved.saved?'记忆已更新，后续文字对话和语音通话可使用。':'没有新增记忆。',saved.saved?'Memory updated and available to future chats and calls.':'No new memory was saved.');}
    catch(error){if(error.code==='MEMORY_CHANGED'||error.code==='MEMORY_DISABLED'||error.code==='MEMORY_SOURCE_INVALID'){StarProviderOperations.acknowledge(operation.id);activity(token,version,'本次没有保存记忆：设置或来源已更改。','No memory was saved: settings or the source changed.');}else throw error;}
   }catch(error){activity(token,version,'记忆更新未确认，请在请求记录中查看原结果；聊天可继续。','Memory update is unconfirmed. Check the original request in request history; chat can continue.');throw error;}
  }
- return {install,refresh,prepareSemantic,rememberSemantic};
+ return {install,refresh,prepareSemantic,rememberSemantic,voiceSave};
 })();
 StarMemory.install();

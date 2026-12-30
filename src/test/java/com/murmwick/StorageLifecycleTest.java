@@ -139,4 +139,12 @@ class StorageLifecycleTest {
                 SQLException.class,
                 () -> SingleDatabaseConnections.open(config, "db.url", source::open));
     }
+
+    @Test void startupDiagnosisExcludesQueryAndCredentials(){
+        String value=StorageLifecycle.startupReason(new IllegalStateException("private path",
+            new java.sql.SQLException("sensitive url","08003",42)));
+        org.junit.jupiter.api.Assertions.assertTrue(value.contains("08003"));
+        org.junit.jupiter.api.Assertions.assertFalse(value.contains("private path"));
+        org.junit.jupiter.api.Assertions.assertFalse(value.contains("sensitive url"));
+    }
 }

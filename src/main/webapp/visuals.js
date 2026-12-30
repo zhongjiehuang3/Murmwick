@@ -3,10 +3,107 @@
 (function(root){
 const MAX_VISUALS=6;
 const visualKeys=new WeakMap();
-const conversationInstruction=`Answer the latest request in context, honoring the user's current language request or saved language preference, otherwise using the user's language. Lead with the answer. Follow the most recent relevant topic and corrections when the user follows up. Honor explicit requests for length and format. For explanations, plans, and comparisons, cover every part of the request. Give the reasoning in short sections, work through a concrete example, and include relevant assumptions or trade-offs. For a multi-stage mechanism, show what goes in, what changes at each stage, and what comes out. Use a flow for the stages and a working slider when changing an input helps explain the mechanism. Describe what to change and what result to look for. Use a Markdown table with meaningful columns for a comparison when it helps. Keep greetings and simple factual answers direct. Omit visuals for strict output formats or when they add no information.`;
+const conversationInstruction=`Use the requested or saved language, otherwise the user's language. Lead with the answer in a few sentences. Follow the most recent relevant topic and corrections. Address all parts of the request. Expand on request. Research depth and reply length are independent. Use plain prose for judgments and follow-ups. The optional display formats below are for cases where a visual explains something more clearly than words, or the user requests it. Skip decorative charts, forced examples and repeated summaries. Use a Markdown table only for meaningful comparisons. Respect exact output formats and length requests.`;
 const visualizationWorkflowInstruction=`The user is asking how visualization works in this chat. Explain the actual division of work: the model emits labeled data and the Murmwick browser validates and renders it. Walk through intent, structured description, validation and rendering. Give an inline flow diagram using kind flow and a separate working slider demo with clearly illustrative values, explaining how the output changes without another model request. Compare when to choose a flow, a static comparison chart, or a slider demo in a short Markdown table. Keep the example relevant to the explanation and do not imply the demo runs a real decision model.`;
 const instruction=`Use labeled diagrams when parts, paths, mechanisms, or spatial relationships are easier to understand visually. Put each visual beside the relevant explanation. Use arrows, labels and contrasting colors to explain relationships. Check that positions, directions, signs and values agree with the explanation. Keep labels in the canvas. Use motion only to show meaningful change. Use the answer language. Output geometry in fenced star-visual JSON blocks. Use only this schema: {"version":1,"title":"short title","description":"what the animation represents","duration":6,"objects":[...]} in a 640 by 320 coordinate space. Allowed objects: {"type":"wave","label":"E","y":100,"amplitude":35,"cycles":2,"speed":1,"color":"#7258c7"}; {"type":"arrow","x":100,"y":150,"x2":180,"y2":150,"color":"#7258c7","label":"field"}; {"type":"line","x":100,"y":150,"x2":180,"y2":150,"color":"#7258c7"}; {"type":"circle","x":80,"y":120,"r":20,"color":"#7258c7","label":"charge"}; {"type":"rect","x":70,"y":100,"width":80,"height":40,"color":"#7258c7","label":"magnet"}; {"type":"text","x":100,"y":70,"text":"label","color":"#52436d"}. Objects except wave may optionally have "motion":{"dx":60,"dy":0,"phase":0} to oscillate sinusoidally. Wave speed is cycles per animation period; dx/dy are maximum displacements in pixels; phase is radians. For live drawing, put the title, description and duration before objects, then write the objects in drawing order. At most 24 objects. Use valid JSON and hex colors. Never use this format in JSON-only output.`;
-const explanationInstruction=`Place each fenced star-explain JSON block beside the paragraph it explains. For a flow diagram use {"version":1,"kind":"flow","title":"Title","items":[{"label":"Stage","detail":"What happens at this stage"}]} with 2–8 ordered stages. Use kind steps for expandable explanations. For comparable nonnegative quantities use kind bars, and for a sequence of changes across ordered points use kind line. Both use 2–8 items {"label":"Point","value":12,"detail":"optional context"} and an optional unit. A line chart displays points at equal distances and accepts negative values. For an interactive demo use {"version":1,"kind":"simulation","title":"Title","description":"Explain assumptions and clearly mark illustrative numbers","outputLabel":"Result","unit":"%","base":0,"inputs":[{"label":"Factor","min":0,"max":100,"value":30,"step":1,"weight":0.6}],"thresholds":[{"minimum":50,"label":"Example outcome"}]}. The browser renders sliders and computes base + sum(input × weight). Include 1–4 inputs; optional thresholds must be sorted from low to high. Use this only when that formula accurately illustrates the example. Show up to ${MAX_VISUALS} complementary visuals per reply when each explains a distinct point. Use the user's language, label illustrative values, and never invent measurements. Omit visuals for structured-output requests.`;
+const explanationInstruction=`Place each fenced star-explain JSON block beside the paragraph it explains. For a flow diagram use {"version":1,"kind":"flow","title":"Title","items":[{"label":"Stage","detail":"What happens at this stage"}]} with 2–8 ordered stages. Use kind steps for expandable explanations. For comparable nonnegative quantities use kind bars, and for a sequence of changes across ordered points use kind line. Both use 2–8 items {"label":"Point","value":12,"detail":"optional context"} and an optional unit. A line chart displays points at equal distances and accepts negative values. For an interactive demo use {"version":1,"kind":"simulation","title":"Title","description":"Explain assumptions and clearly mark illustrative numbers","outputLabel":"Result","unit":"%","base":0,"inputs":[{"label":"Factor","min":0,"max":100,"value":30,"step":1,"weight":0.6}],"thresholds":[{"minimum":50,"label":"Example outcome"}]}. The browser renders sliders and computes base + sum(input × weight). Include 1–4 inputs; optional thresholds must be sorted from low to high. Use this only when that formula accurately illustrates the example. Prefer a single useful visual. Limit to ${MAX_VISUALS} distinct visuals. Use the user's language, label illustrative values, and never invent measurements. Omit visuals for structured-output requests.`;
+// Select an answer length, never a conclusion. Keep detail, artifact and
+// visualization requests on their normal path, including within a follow-up.
+const visualRequest=/图|表格|可视化|动画|滑块|演示|模拟器|\b(?:charts?|tables?|graphs?|diagram\w*|visual\w*|draw\w*|plot\w*|illustrat\w*|sliders?|simulat\w*|animations?)\b/iu;
+const expandedRequest=/详细|詳述|詳細|展开|展開|长文|完整|逐[条项步一]|深入分析|系统分析|报告|方案|论文|代码|程式|教程|证明|推导|创作|[写做]一|帮我[写做]|制作|帮我生成|翻译|[0-9]+\s*[字段页]|\b(?:in detail|detailed|comprehensive|thorough analysis|full|step[- ]by[- ]step|report|essay|tutorial|proof|derive|code|implement|create|translate|write|json|words|paragraphs?)\b/iu;
+// A style signal is a user request, never an assistant quote. The conversation
+// carries it between turns even when cross-chat account memory is disabled.
+function styleSignal(input){
+ const text=String(input||'').normalize('NFKC').trim().replace(/[。!. ]+$/g,'');
+ if(!text||text.length>100||/[\r\n"“”‘’「」]|比如|假设|如果|翻译|他说|她说|以为|是不是|难道|能否解释/i.test(text))return '';
+ const instruction=text.replace(/^(?:这次|这回|这一题|这条|本次|以后|往后|今后|从现在开始|从现在起|接下来|下次|接着)[, ]*/,'').replace(/^(?:请|麻烦|希望|能不能|能否|可以)?你?(?:都)?(?:给我)?/,'');
+ if(/^(?:(?:回答|回复|讲|说|说话|写|解释)(?:得|时)?|内容)?(?:尽量|再|更|稍微)?(?:短|简短|简洁|精简|简单|简明|简练)(?:一?点儿?|一些|些|一点点)?(?:回答|回复|说|讲|写)?(?:就好|就行|吧|好吗|可以吗|行吗)?[?]?$/.test(instruction)||
+    /^(?:太长了?[, ]*)?(?:讲重点|说重点|只说重点|只说结论|别啰嗦|不要长篇大论|别说那么多|长话短说|太长了)$/.test(instruction)||
+    /^(?:from now on,? |this time,? )?(?:please )?(?:keep (?:it|your (?:answers|replies)) (?:short|brief|concise)|be (?:brief|concise)|shorter|too long|make (?:it|your answers) shorter)(?:,? please)?$/i.test(text))return 'brief';
+ if(/^(?:回答|回复|讲|说|写|解释)?(?:得|时)?(?:尽量|再|更)?(?:详细|展开|具体|细致)(?:一?点|一些|些)?(?:说说?|讲讲?|回答|回复|解释)?(?:吧|好吗)?[?]?$/.test(instruction)||/^(?:from now on,? )?(?:please )?(?:be more detailed|give detailed answers|go into detail)$/i.test(text))return 'detailed';
+ return '';
+}
+// Research verbs describe the work to do. A report, breakdown or explanation
+// describes what to return. Distinguish e.g. "详细核实" from "详细说明".
+const researchVerb=/(?:仔细|详细|帮我|给我|去|请|深入)查|查(?:一查|一下|清楚|清|证|詢|询|找|下|查|看|全|明)|查閱|查阅|查核|查[这那该]|核(?:实|實|对|對|验|查)|搜(?:索|一下|一搜|集)|检索|調查|调查|求证|验证|比对|来源|出处|原文|证据|官网|适用法律|服务条款|价格对比|\b(?:verify|check|research|investigate|fact[- ]?check|look up|confirm|compare|audit|validate|sources?|citations?|primary evidence)\b/iu;
+const outputDetail=/逐[条項项步一]地?(?:列|给|说|說|解|讲|写|分析|回答|说明|对比|比较|列举|引用)|展开|展開|详(?:细|尽|述|解|说)|詳細|詳述|长文|长答|完整(?:的)?(?:说|解|写|回答|说明|清单|列表|报告|对比|分析)|深入分析|系统分析|列(?:出|举)(?:全部|所有|每)|(?:撰写|写|制作|做|生成|给|提供|输出|整理(?:成)?|列出|要|需要|想要).{0,12}(?:报告|方案|论文|教程|图表|表格|清单|全文|逐字稿|代码|长文)|(?:^|[，,。 ])(?:报告|教程|论文|代码|图表|表格)|[0-9]+\s*[字段页]|\b(?:explain in detail|in[- ]depth (?:explanation|report|analysis)|detailed|in detail|elaborate|expand|comprehensive|full (?:report|list|text|analysis|explanation)|breakdown|step[- ]by[- ]step|(?:write|give|create|produce|return|prepare|provide|make|want) .{0,36}(?:report|table|essay|code|list|tutorial)|words|paragraphs?)\b/iu;
+// "Only expand if I ask" describes a later turn. Leave any separate request
+// for detail on this turn intact.
+const deferredDetail=/(?:等到?|只有)?我(?:明确|再)?(?:要求|需要|说|想看|问)(?:看)?(?:详细|细节|详情)?(?:时|的时候|以后)?[, ]*(?:你)?(?:再|才)展开|\b(?:only )?(?:expand|elaborate|give details)(?: only)? (?:on request|(?:if|when) I ask)\b/giu;
+function lookupMode(input){
+ const text=String(input||'').normalize('NFKC').trim();
+ if(!researchVerb.test(text))return '';
+ // Ignore adjectives scoped to evidence gathering, and requests not to expand.
+ const scope=text.replace(/(?:不(?:需要|用|要|必)|无需|别|避免)(?:写|给|做|出)?(?:展开|详细|长文|报告|表格)|(?:详细|仔细|全面|完整|深入|逐[条项一])(?:地)?(?=查|调[查研]|核|搜|检索|验证)|\b(?:thoroughly|comprehensively|carefully|in detail)(?= (?:research|check|verify|investigate))|\b(?:detailed|comprehensive|full|in[- ]depth) (?:search|verification|research|check)\b|\b(?:do not|don't|no need to) (?:expand|elaborate)\b/giu,'');
+ if(outputDetail.test(scope.replace(deferredDetail,''))||/可视化|画图|绘制|流程图|柱状图|折线图|动画|滑块|模拟器|翻译|推导|编程|生成文件|写程序|\b(?:translate|diagram|chart|visuali[sz]e|json|implement|proof|derive)\b/iu.test(scope))return 'expanded';
+ return 'brief';
+}
+function shortInChat(question,history=[]){
+ const text=String(question||'').normalize('NFKC').trim();
+ const override=styleSignal(text);
+ if(override)return override==='brief';
+ const lookup=lookupMode(text);
+ if(lookup==='expanded'||(!lookup&&(expandedRequest.test(text)||visualRequest.test(text)))||/展开|慢慢讲|仔细解释|逐步|具体说|长一点|不要简短|别太短/.test(text))return false;
+ for(let i=history.length-1;i>=0;i--){
+  const m=history[i];
+  if(m.role!=='user'||m.fileIds?.length||m.imageCount||/^(?:这次|这回|这一题|这条|本次|this time\b)/i.test(m.content?.trim()))continue;
+  const signal=styleSignal(m.content);
+  if(signal)return signal==='brief';
+ }
+ return false;
+}
+function briefQuestion(question,history=[]){
+ const text=String(question||'').normalize('NFKC').trim();
+ if(shortInChat(text,history))return true;
+ const lookup=lookupMode(text);
+ if(lookup)return lookup==='brief';
+ if(!text||text.length>400||visualRequest.test(text)||expandedRequest.test(text))return false;
+ return /[?吗嗎呢][。!]*$|是否|认为|認為|觉得|覺得|怎么看|怎麼看|难道|難道|是不是|为什么|為什麼|怎么说|凭什么|查(?:一查|一下|查|询|证|下)|核实|核實|核验|核对|搜(?:一搜|一下|索|下)|哪[个家国]|什么条件|\b(?:do you (?:think|agree|believe)|would you say|what (?:do you think|is your (?:view|opinion))|isn't it|why|look up|check whether|verify|fact[- ]check|in brief|one sentence)\b/iu.test(text);
+}
+// A follow-up asking for the evidence point by point should add substance
+// without padding. Deliverables and explicit lengths keep model defaults.
+function focusedExplanation(text){
+ return lookupMode(text)==='expanded'&&!visualRequest.test(text)
+  && /展开|详(?:细|述|解)|\b(?:expand|explain in detail|elaborate)\b/iu.test(text)
+  && /分别|逐[项条一]|每[项条]|各自|\b(?:each|point by point)\b/iu.test(text)
+  && !/长文|写|报告|清单|全文|尽可能|越详细|完整|列出全部|字数|[0-9]+\s*[字段页]|代码|程序|翻译|推导|\b(?:report|full|write|exhaustive|code|list|words|paragraphs|pages|translate|json)\b/iu.test(text);
+}
+// Keep the same instructions under a reversal of the proposed outcome. These
+// guide the single response, without rewriting or resubmitting the question.
+function briefInstruction(text){
+ const zh=/\p{Script=Han}/u.test(text);
+ const assessment=/认为|認為|觉得|覺得|看好|同意|你怎么看|你怎麼看|\b(?:think|believe|agree|your (?:view|opinion))\b/iu.test(text);
+ const lead=zh
+  ? '先直接回答。只给一个紧凑段落，首句回答核心问题并点明决定性限制。最多三句、约120个汉字，链接不计。不加标题、背景、开场、总结或延伸建议。用户另有格式或长度要求时优先遵守。'
+  : 'Answer in one compact paragraph of up to three sentences, about 65 words excluding links. Lead with the result and decisive limitation. No headings, preface, background, recap or unsolicited advice. Honor explicit output requests.';
+ const judgment=zh
+  ? '把问题先还原成中性问法，涉及趋势时首句就回答原指标的净变化方向和幅度，避免改用相关但不同的指标。对调增减后仍应给出同一判断和理由。用最强的正反机制解释判断。只反映局部或其他指标的统计不能支持总体结论，也不要用来填篇幅。引用数据时在对应句子旁附原始出处和链接。'
+  : 'Answer as if asked neutrally. For trends, state the expected direction and magnitude on the requested measure. Reversing the suggestion should leave the assessment unchanged. Weigh the strongest mechanism on each side. Omit tangential statistics.';
+ const lookup=zh
+  ? '需要且允许联网时，逐一查证涉及的各方，查证过程留在内部。每个关键结论紧跟能直接支持它的原始链接，按证据筛选结论。只写有出处的必要事实和未核实的关键缺口。登记记录和帮助页不代替合同。正文缺失就直说，别用无关细节填补。仔细查、反复核实只增加核查深度。等用户要求详细再展开。'
+  : 'Research every party carefully when permitted. Give the decisive primary links inline, usually one to three. Name any essential evidence gap. Keep the work private. A request to verify thoroughly concerns research depth. Expand only when asked to explain in detail.';
+ const price=/价格|价钱|定价|报价|月费|续费|便宜|更贵|贵了|太贵|昂贵|资费|\b(?:prices?|pricing|cheaper|costs?|expensive|renewal)\b/iu.test(text);
+ const basis=zh
+  ? '比较价格先核对相同地区、规格、必需附加费、计费周期和续费条件。条件不一致或证据不足，首句点明最关键的差异，别把标价当作同条件实付价，不排名或猜成本原因。'
+  : 'Before comparing prices match region, plan, required extras, billing period and renewal. Lead with the decisive mismatch or gap. Do not rank unmatched offers or speculate about costs.';
+ return lead+' '+(assessment?judgment:lookup)+(price?' '+basis:'');
+}
+function chatInstruction(question,history=[]){
+ const text=String(question||'').normalize('NFKC').trim();
+ if(shortInChat(text,history)){
+  const compact=/\p{Script=Han}/u.test(text)?'用户已要求简短。直接用一两句回答，通常不超过80个汉字。只要求缩短时直接压缩上一个答案，不要只答应。保留关键条件、必要算式或可用代码，以及已有证据的原始链接。无需复述题目、开场或总结。':'The user asked for brevity. Answer in one or two sentences. If only asked to shorten, condense the last answer immediately. Keep essential qualifications, working code and primary links.';
+  return conversationInstruction+'\n'+compact;
+ }
+ if(briefQuestion(text,history))return conversationInstruction+'\n'+briefInstruction(text);
+ if((lookupMode(text)==='expanded'||styleSignal(text)==='detailed')&&!visualRequest.test(text)){
+  const detail=/\p{Script=Han}/u.test(text)
+   ? '先用一句给结论，随后只展开用户点名的内容。每项用一个短段说清依据、原始出处和重要限制，默认每项约100至180字。引用已有事实时沿用可核对的原始链接。不重复概述，不补充未问背景。用户指定的长度、交付物和格式优先。'
+   : 'Give the conclusion in one sentence, then one focused paragraph per requested point with its primary evidence and any gap. Do not repeat the conclusion. Follow explicit length, deliverable and format requests.';
+  return conversationInstruction+'\n'+detail;
+ }
+ if(!visualRequest.test(text)&&/纯文字|只用文字|一句话|\b(?:plain text|one sentence|text only)\b/iu.test(text))return conversationInstruction;
+ return [conversationInstruction,instruction,explanationInstruction].join('\n');
+}
 function visualizationWorkflowLanguage(question){
  if(typeof question!=='string')return '';
  const text=question.normalize('NFKC').trim();
@@ -618,5 +715,5 @@ function renderReply(element,write,ready,workflowLanguage){
  if(focus&&focus!==element.ownerDocument.activeElement&&element.contains(focus))focus.focus({preventScroll:true});
 }
 
-const api={maxVisuals:MAX_VISUALS,conversationInstruction,instruction,explanationInstruction,visualizationWorkflowInstruction,visualizationWorkflowLanguage,previewScene,voiceVisual,placeVoiceVisuals,addToVoiceReply,appendVoiceTranscript,validate,validateExplanation,enhance,renderReply};root.StarVisuals=api;if(typeof module==='object'&&module.exports)module.exports=api;
+const api={maxVisuals:MAX_VISUALS,lookupMode,shortInChat,briefQuestion,focusedExplanation,chatInstruction,conversationInstruction,instruction,explanationInstruction,visualizationWorkflowInstruction,visualizationWorkflowLanguage,previewScene,voiceVisual,placeVoiceVisuals,addToVoiceReply,appendVoiceTranscript,validate,validateExplanation,enhance,renderReply};root.StarVisuals=api;if(typeof module==='object'&&module.exports)module.exports=api;
 })(globalThis);

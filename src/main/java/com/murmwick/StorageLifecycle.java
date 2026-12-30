@@ -33,6 +33,28 @@ public final class StorageLifecycle implements ServletContextListener, ServletRe
         }
     }
 
+    // Do not log JDBC messages, queries, URLs or configuration. Distinguish
+    // startup retries by exception category, SQL state and application frame.
+    static String startupReason(Throwable error){
+        var reason=new StringBuilder();
+        for(int i=0;error!=null&&i<5;i++,error=error.getCause()){
+            if(i>0)reason.append(" > ");
+            reason.append(error.getClass().getSimpleName());
+            if(error instanceof java.sql.SQLException sql){
+                String state=sql.getSQLState();
+                if(state!=null&&state.matches("[0-9A-Z]{5}"))reason.append(" state=").append(state);
+                reason.append(" errno=").append(sql.getErrorCode());
+            }
+            for(var frame:error.getStackTrace()){
+                if(!frame.getClassName().startsWith("com.murmwick."))continue;
+                reason.append(" at ").append(frame.getClassName().substring("com.murmwick.".length()))
+                      .append('.').append(frame.getMethodName()).append('(').append(frame.getLineNumber()).append(')');
+                break;
+            }
+        }
+        return reason.toString();
+    }
+
     void attempt(ServletContext context){
         synchronized(lock){if(closing||initializing||FileStorage.active!=null)return;initializing=true;}
         FileStorage candidate=null;
@@ -51,7 +73,7 @@ public final class StorageLifecycle implements ServletContextListener, ServletRe
                         }
                     } catch (java.io.IOException ignored) { }
                 }
-                if(!closing&&!reportedFailure){context.log(poolState==2?"Murmwick storage remains unavailable: pool shutdown is unconfirmed; restart required.":"Murmwick storage remains unavailable: initialization will retry.");reportedFailure=true;}
+                if(!closing&&!reportedFailure){context.log((poolState==2?"Murmwick storage remains unavailable: pool shutdown is unconfirmed; restart required. ":"Murmwick storage remains unavailable: initialization will retry. ")+startupReason(failure));reportedFailure=true;}
             }
         }finally{
             // A constructor finishing after shutdown must never publish a coordinator.

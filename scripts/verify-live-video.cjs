@@ -145,12 +145,22 @@ async function run(browser, width, height) {
     await page.evaluate(() => {
       rt.socket.emit({type:'session.input_transcript.delta',delta:'What is this?',start_ms:150,end_ms:1000});
       rt.socket.emit({type:'murmwick.live_reasoning',delegationId:'leaf',status:'thinking'});
+      rt.socket.emit({type:'session.output_transcript.delta',delta:'Checking now.',start_ms:1100,end_ms:1500});
+      for (const delegationId of ['older','leaf','leaf']) rt.socket.emit({
+        type:'murmwick.live_citation',delegationId,url:'https://example.org/'+delegationId,title:'Leaf guide'
+      });
     });
     assert.equal(await page.locator('#liveThinking').innerText(), 'Thinking…');
-    await page.evaluate(() => rt.socket.emit({
-      type:'murmwick.live_reasoning',delegationId:'leaf',status:'completed',answer:'A maple leaf.'
-    }));
+    await page.evaluate(() => {
+      rt.socket.emit({type:'murmwick.live_reasoning',delegationId:'leaf',status:'completed',answer:'A maple leaf.'});
+      rt.socket.emit({type:'session.output_transcript.delta',delta:'It looks like a maple',start_ms:4900,end_ms:5700});
+    });
     await page.getByText('A maple leaf.', {exact:true}).waitFor();
+    const sources=page.locator('#messages .message.assistant:last-child .web-citations a');
+    assert.equal(await sources.count(),1);
+    assert.equal(await sources.getAttribute('href'),'https://example.org/leaf');
+    const transcript=await page.locator('#messages').innerText();
+    assert.doesNotMatch(transcript,/Checking now|It looks like a maple|Web search sources/);
     assert.equal(await page.locator('#liveThinking').isVisible(), false);
     await page.locator('#recordRealtime').click();
     await page.waitForFunction(() => !rt.recording && !rt.stopping);

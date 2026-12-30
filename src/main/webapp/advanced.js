@@ -87,13 +87,13 @@ function expireRealtime(){
   if(state.progressTimer)liveProgress(state,'');
   if(state.rejectionTimer)clearTimeout(state.rejectionTimer);
   if(state.declineTimer)clearTimeout(state.declineTimer);
-  clearTimeout(state.micTimer);state.source?.disconnect();state.capture?.disconnect();state.stream?.getTracks().forEach(track=>track.stop());
+  state.barge?.release();clearTimeout(state.micTimer);state.source?.disconnect();state.capture?.disconnect();state.stream?.getTracks().forEach(track=>track.stop());
   if(state.dictation){endRealtime(t('登录状态已结束，听写已停止。'));return true;}
   realtimeMicStatus('');realtimeNotice(t('登录状态已结束，实时语音可能中断；请重新登录原账户。'));realtimeUi();return true;
 }
 function stopPlayback(state=rt){if(!state)return;for(const node of state.playing){try{node.stop();}catch{}}state.playing.clear();state.nextPlay=state.audio.currentTime;}
 function playAudio(base64,event){
-  if(!rt)return;const responseId=event.response_id||rt.currentResponse||'unknown';
+  if(!rt||rt.barging)return;const responseId=event.response_id||rt.currentResponse||'unknown';
   if(rt.skippedAudioResponse===responseId){
     if(!rt.model?.id?.startsWith('gpt-live-1')||rt.nextPlay-rt.audio.currentTime>5||rt.playing.size>=8192)return;
     rt.skippedAudioResponse=null;
@@ -134,12 +134,15 @@ function interruptRealtime(){
   if(rt.playing.size)truncateRtAudio();
   stopPlayback();rt.audioItem=null;rt.responding=false;rt.acceptAudio=false;realtimeState(t("已打断，等待输入"));
 }
-function addRtMessage(role,text,responseId){
+function addRtMessage(role,text,responseId,afterInput){
   if(!rt)return;const message={role,content:text,providerName:rt.model.providerName,model:rt.model.id,seconds:'realtime'};
   if(role==='assistant'&&!rt.transcription)message.realtimeReplyPending=true;
   if(role==='assistant'&&typeof StarRealtimeSearch!=='undefined')StarRealtimeSearch.attach(message,rt,responseId);
   if(!current.messages.length)current.title=t("实时语音 · ")+rt.model.name;
-  current.messages.push(message);render();realtimeUi();return message;
+  const position=afterInput?current.messages.indexOf(afterInput):-1;
+  if(position>=0)current.messages.splice(position+1,0,message);
+  else current.messages.push(message);
+  render();realtimeUi();return message;
 }
 function rtEvent(event){
   if(!rt||rt.idleEnded)return;
@@ -209,6 +212,7 @@ function rtEvent(event){
     state.lastDeclined=now;
     state.clearRejection?.();
     state.reasoningDelegation=null;
+    state.liveRequest=null;
     state.awaitingSpeech=false;
     liveProgress(state,'');
     const text=t('这个问题可能涉及敏感内容，助手无法回答。语音仍已连接，可以换个问题。');
@@ -243,28 +247,43 @@ function rtEvent(event){
   if(rt.model?.id?.startsWith('gpt-live-1')){
     if(event.type==='murmwick.live_reasoning'){
       const state=rt, id=event.delegationId;
-      if(!id)return;
+      if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,150}$/.test(id))return;
       if(event.status==='thinking'){
         if(state.reasoningDelegation===id)return;
         state.clearRejection?.();
         state.awaitingSpeech=false;
         state.reasoningDelegation=id;
+        state.liveRequest={id,input:state.liveTranscripts?.user,citations:[]};
         liveProgress(state,'正在思考…',180000);
       }else if(state.reasoningDelegation===id){
         state.reasoningDelegation=null;
         liveProgress(state,'');
         if(event.status==='completed'){
+          const request=state.liveRequest;
+          request.completed=true;
           if(typeof event.answer==='string'&&event.answer.trim()){
-            displayLiveAnswer(state,event.answer.trim());
-          }else{
-            state.awaitingSpeech=true;
-            liveProgress(state,'正在准备回答…',12000);
+            displayLiveAnswer(state,event.answer.trim(),request);
+          }else if(request.input===state.liveTranscripts?.user){
+            const spoken=state.liveTranscripts?.assistant;
+            if(spoken&&spoken.liveInput===request.input)attachLiveSources(request,spoken);
+            if(!request.message){
+              state.awaitingSpeech=true;
+              liveProgress(state,'正在准备回答…',12000);
+            }
           }
-        }else if(event.status==='failed')realtimeNotice(t('本次深入推理未完成。'));
+        }else{
+          state.liveRequest=null;
+          if(event.status==='failed')realtimeNotice(t('本次深入推理未完成。'));
+        }
       }
       return;
     }
     if(event.type==='murmwick.live_search'){
+      const request=rt.liveRequest;
+      if(request&&event.delegationId===request.id&&event.status==='completed'){
+        request.searched=true;
+        if(request.message)attachLiveSources(request,request.message);
+      }
       if(rt.reasoningDelegation){
         if(event.delegationId&&event.delegationId!==rt.reasoningDelegation)return;
         if(event.status==='searching')liveProgress(rt,'正在联网搜索…',180000);
@@ -278,11 +297,12 @@ function rtEvent(event){
       return;
     }
     if(event.type==='murmwick.live_citation'){
-      const id=event.delegationId,citation=typeof StarRealtimeSearch!=='undefined'?StarRealtimeSearch.safeCitation(event):null;
-      if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,150}$/.test(id)||!citation)return;
-      const groups=rt.liveSourceGroups||(rt.liveSourceGroups=new Map());let message=groups.get(id);
-      if(!message){if(groups.size>=10)return;message=addRtMessage('assistant',t('联网搜索来源'));delete message.realtimeReplyPending;message.details={webSearchUsed:true,webCitations:[]};groups.set(id,message);}
-      const citations=message.details.webCitations;if(citations.length<10&&!citations.some(item=>item.url===citation.url)){citations.push(citation);queueRender();}
+      const request=rt.liveRequest;
+      if(!request||event.delegationId!==request.id||typeof StarRealtimeSearch==='undefined')return;
+      const citation=StarRealtimeSearch.safeCitation(event);
+      if(!citation||request.citations.length>=10||request.citations.some(item=>item.url===citation.url))return;
+      request.citations.push(citation);
+      if(request.message)attachLiveSources(request,request.message);
       return;
     }
     if(event.type==='session.output_audio.delta'&&typeof event.delta==='string'){playAudio(event.delta,event);return;}
@@ -298,7 +318,7 @@ function rtEvent(event){
       const streams=rt.liveTranscripts||(rt.liveTranscripts={turns:[]});let message=streams[role];
       const assistant=streams.assistant;
       // The timeline is approximate and the provider does not send turn IDs.
-      // A search source card and a pause for reasoning do not end spoken output.
+      // A pause for reasoning does not end spoken output.
       const gap=message&&start!==null&&message.liveEnd!==null?start-message.liveEnd:null;
       const answered=role==='user'&&message&&assistant?.liveInput===message;
       const afterAnswer=answered&&gap!==null&&gap>=1000&&Number.isFinite(assistant.liveStart)&&
@@ -306,12 +326,12 @@ function rtEvent(event){
       const interjection=answered&&gap!==null&&gap>=650&&Number.isFinite(assistant.liveStart)&&
         Number.isFinite(assistant.liveEnd)&&assistant.liveEnd-assistant.liveStart>=1400&&
         assistant.liveEnd>=message.liveEnd-500&&/[.!?。！？][”’"')）]*$/.test(message.content.trimEnd());
-      const nextUserTurn=role==='user'&&(Boolean(rt.liveAnswer)||
+      const nextUserTurn=role==='user'&&((answered&&assistant.liveFinal)||
         (gap!==null?gap>=3200||afterAnswer||interjection:streams.lastRole==='assistant'));
       const user=streams.user;
       const turn=streams.turns.at(-1);
       const newInput=role==='assistant'&&message&&user&&message.liveInput!==user;
-      const lateInput=newInput&&Number.isFinite(user.liveStart)&&Number.isFinite(message.liveStart)&&user.liveStart<=message.liveStart;
+      const lateInput=newInput&&!message.liveFinal&&Number.isFinite(user.liveStart)&&Number.isFinite(message.liveStart)&&user.liveStart<=message.liveStart;
       if(lateInput){
         message.liveInput=user;
         if(turn&&turn.input===user)turn.answer=message;
@@ -319,13 +339,14 @@ function rtEvent(event){
       // An interjection can overlap a running answer. Start the next answer
       // when the assistant takes a fresh speaking turn after the interjection.
       const nextAnswer=newInput&&!lateInput&&(start===null||user.liveStart===null||
-        (start>=user.liveStart&&(gap===null||gap>=800||message.liveEnd<=user.liveStart)));
+        (start>=user.liveStart&&(message.liveFinal||gap===null||gap>=800||message.liveEnd<=user.liveStart)));
       const paragraph=role==='assistant'&&gap!==null&&gap>2500&&!nextAnswer;
+      if(role==='assistant'&&(!message||nextAnswer)&&/^[\s—…。，！？]+$/u.test(event.delta))return;
       if(!message||nextUserTurn||nextAnswer){
-        rt.liveAnswer=null;
         message=streams[role]=addRtMessage(role,'');message.liveFragments=[];message.liveStart=start;message.liveEnd=null;
         streams.lastRole=role;
         if(role==='user'){
+          if(rt.liveRequest&&!rt.liveRequest.input&&!rt.liveRequest.completed)rt.liveRequest.input=message;
           streams.turns.push({input:message,answer:null});
           if(streams.turns.length>8)streams.turns.shift();
           message.mapTranscriptFailed=true;
@@ -346,21 +367,14 @@ function rtEvent(event){
         }
         rt.pendingLiveVisuals=remaining;
       }
-      let text=paragraph?'\n\n'+event.delta:event.delta;
-      if(rt.liveAnswer?.message===message){
-        // The speaker can paraphrase or be interrupted. Never replace a
-        // complete written answer with a partial transcription of that answer.
-        const answer=rt.liveAnswer;
-        answer.spoken+=text;
-        if(!answer.spoken.startsWith(answer.text)){
-          queueRender();
-          return;
-        }
-        text=answer.spoken.slice(answer.text.length);
-        rt.liveAnswer=null;
-      }
+      // The speaker can paraphrase, repeat or be interrupted. Preserve the
+      // timing above but never append the narration to a completed answer.
+      if(message.liveFinal){queueRender();return;}
+      const text=paragraph?'\n\n'+event.delta:event.delta;
       if(message.voiceVisuals)StarVisuals.appendVoiceTranscript(message,text);
       else message.content+=text;
+      if(role==='assistant'&&rt.liveRequest?.completed&&!rt.liveRequest.message&&rt.liveRequest.input===message.liveInput)
+        attachLiveSources(rt.liveRequest,message);
       rt.context?.transcript(message);
       queueRender();return;
     }
@@ -423,20 +437,38 @@ function liveProgress(state,label,timeout){
     realtimeNotice(t('暂时没有收到回答，可以继续交谈。'));
   },timeout);
 }
-function displayLiveAnswer(state,text){
+function attachLiveSources(request,message){
+  request.message=message;
+  if(!request.citations.length&&!request.searched)return;
+  message.details={...message.details,webSearchUsed:true,webCitations:request.citations.slice()};
+  queueRender();
+}
+function displayLiveAnswer(state,text,request){
   const streams=state.liveTranscripts||(state.liveTranscripts={turns:[]});
-  const existing=streams.assistant;
-  if(existing?.liveInput===streams.user&&existing?.content?.trimEnd().endsWith(text))return;
-  const message=addRtMessage('assistant',text);
+  const input=request.input??streams.user;
+  const turn=streams.turns.find(entry=>entry.input===input);
+  const earlier=input!==streams.user;
+  if(earlier&&!turn)return;
+  // The speaker may already have said "let me check" or part of the answer.
+  // Commit one canonical answer in its original turn, preserving visual cues.
+  const existing=turn?.answer;
+  const reuse=existing&&!existing.liveFinal;
+  const message=reuse?existing:addRtMessage('assistant',text,undefined,earlier?input:null);
   delete message.realtimeReplyPending;
-  message.liveInput=streams.user;
-  message.liveFragments=[];
-  message.liveStart=message.liveEnd=null;
+  message.liveInput=input;
+  message.liveFinal=true;
+  if(!reuse){
+    message.liveFragments=[];
+    message.liveStart=message.liveEnd=null;
+  }else if(message.voiceVisuals){
+    message.voiceTranscript=text;
+    message.content=StarVisuals.placeVoiceVisuals(text,message.voiceVisuals);
+  }else message.content=text;
+  if(turn)turn.answer=message;
+  attachLiveSources(request,message);
+  if(earlier){queueRender();return;}
   streams.assistant=message;
   streams.lastRole='assistant';
-  const turn=streams.turns.at(-1);
-  if(turn)turn.answer=message;
-  state.liveAnswer={message,text,spoken:''};
   state.context?.transcript(message);
   for(const entry of state.pendingLiveVisuals||[]){
     if(!entry.user||entry.user===streams.user)StarVisuals.addToVoiceReply(message,entry.visual);
@@ -447,22 +479,38 @@ function displayLiveAnswer(state,text){
 // Pass only finished text from this conversation. Keep the initial history
 // small enough for Live even with multi-byte scripts, and never slice UTF-8.
 function liveHistory(messages){
-  const turns=[],encoder=new TextEncoder();
+  const turns=[],encoder=new TextEncoder(),decoder=new TextDecoder();
+  if(typeof StarRealtimeSearch!=='undefined')messages=StarRealtimeSearch.history(messages);
   let remaining=6000;
   for(let i=messages.length-1;i>=0&&turns.length<16&&remaining>0;i--){
     const m=messages[i];
     if(!['user','assistant'].includes(m?.role)||typeof m.content!=='string'||m.startedAt!=null||
        m.incomplete||m.stopped||m.outputLimited||m.providerSavePending||m.transcriptPending||m.mapTranscriptPending||
        m.realtimeReplyPending||m.image||m.images?.length||m.artifact||m.attachments?.length||m.fileIds?.length||m.media?.length||m.mediaRefs?.length)continue;
-    const content=m.content.trim();
+    let content=m.content.trim();
     if(!content||content.includes('data:')&&content.includes(';base64,'))continue;
-    const bytes=encoder.encode(content.slice(-remaining-2));
-    let offset=Math.max(0,bytes.length-remaining);
-    while(offset<bytes.length&&(bytes[offset]&0xc0)===0x80)offset++;
-    if(offset===bytes.length)break;
-    turns.unshift({role:m.role,content:new TextDecoder().decode(bytes.subarray(offset))});
-    remaining-=bytes.length-offset;
-    if(offset)break;
+    // Retain the question and opening conclusion even after a very long,
+    // illustrated reply. Drawing coordinates consume budget without helping Live.
+    if(m.role==='assistant'){
+      content=content.replace(/^```star-(?:visual|explain)[ \t]*\r?\n([\s\S]{1,32000}?)\r?\n```[ \t]*$/gm,(_,json)=>{
+        try{
+          const figure=JSON.parse(json);
+          return [figure.title,figure.description].filter(s=>typeof s==='string').join(' ').slice(0,300);
+        }catch{return '';}
+      }).trim();
+      if(!content)continue;
+    }
+    const limit=m.role==='assistant'&&i>0?Math.min(3000,remaining):remaining;
+    if(limit<8)break;
+    const bytes=encoder.encode(content);
+    if(bytes.length>limit){
+      let head=Math.floor((limit-7)*.65),tail=bytes.length-(limit-7-head);
+      while(head>0&&(bytes[head]&0xc0)===0x80)head--;
+      while(tail<bytes.length&&(bytes[tail]&0xc0)===0x80)tail++;
+      content=decoder.decode(bytes.subarray(0,head))+' […] '+decoder.decode(bytes.subarray(tail));
+    }
+    turns.unshift({role:m.role,content});
+    remaining-=encoder.encode(content).length;
   }
   return turns;
 }
@@ -540,7 +588,7 @@ async function connectRealtime(dictation, voiceModel){
       stream.getAudioTracks()[0].addEventListener?.('ended',()=>{
         if(rt===state&&!state.ready)endRealtime(t('麦克风连接已中断，请重新开启。'));
       },{once:true});
-      await audio.audioWorklet.addModule('audio-capture.js?v=20261117-realtime-input');
+      await audio.audioWorklet.addModule('audio-capture.js?v=20261230-live4');
       if(rt!==state||!current())return;
       state.workletLoaded=true;
       if(typeof RTCPeerConnection==='function'&&typeof LiveMedia!=='undefined'){
@@ -599,12 +647,12 @@ async function beginRecording(){
     if(rt!==state||state.idleEnded){stream.getTracks().forEach(t=>t.stop());return;}
     if(typeof refreshRealtimeMicrophones==='function')refreshRealtimeMicrophones();
     const track=stream.getAudioTracks()[0];if(!track||track.readyState==='ended'){stream.getTracks().forEach(t=>t.stop());throw new Error(t('音频设备未能启动，请检查系统音频设置。'));}state.micInputMuted=Boolean(track.muted);
-    state.stream=stream;if(!state.workletLoaded){await state.audio.audioWorklet.addModule('audio-capture.js?v=20261117-realtime-input');state.workletLoaded=true;}
+    state.stream=stream;if(!state.workletLoaded){await state.audio.audioWorklet.addModule('audio-capture.js?v=20261230-live4');state.workletLoaded=true;}
     if(rt!==state||state.idleEnded){stream.getTracks().forEach(t=>t.stop());return;}
     await state.audio.resume();if(rt!==state||state.idleEnded){stream.getTracks().forEach(t=>t.stop());return;}
     if(state.audio.state&&state.audio.state!=='running')throw new Error(t('音频设备未能启动，请检查系统音频设置。'));
     if(!state.transcription&&!state.model?.id?.startsWith('gpt-live-1'))interruptRealtime();
-    state.source=state.audio.createMediaStreamSource(stream);const capture=state.capture=new AudioWorkletNode(state.audio,'murmwick-capture');state.sentBytes=0;
+    state.source=state.audio.createMediaStreamSource(stream);const capture=state.capture=new AudioWorkletNode(state.audio,'murmwick-capture',{processorOptions:{live:!!state.model?.id?.startsWith('gpt-live-1')}});state.sentBytes=0;
     // These transcription models use manual turn detection. Commit bounded
     // segments while recording and the final segment when pausing.
     state.manualTranscription=false;
@@ -626,8 +674,13 @@ async function beginRecording(){
     track.addEventListener('mute',()=>{if(rt===state&&state.capture===capture){state.micInputMuted=true;showMicTrouble('麦克风输入暂不可用，请检查系统设置或切换麦克风。');}});
     track.addEventListener('unmute',()=>{if(rt===state&&state.capture===capture){state.micInputMuted=false;realtimeMicStatus('');}});
     capture.onprocessorerror=failed;
+    if(state.model?.id?.startsWith('gpt-live-1'))state.barge=liveInterruption(state);
     capture.port.onmessage=e=>{
       if(rt!==state||state.capture!==capture)return;
+      if(e.data.bargeLevel!==undefined){
+        if(state.recording&&!state.stopping&&!state.micInputMuted)state.barge?.sample(e.data.bargeLevel);
+        return;
+      }
       if(e.data.audio&&(state.recording||state.stopping)){
         const level=Number(e.data.level),now=performance.now();state.lastMicFrame=now;state.micRecoveryAttempted=false;if(Number.isFinite(level)&&level>=0.008)state.lastMicSignal=now;
         state.dictation?.audioLevel(level);
@@ -659,6 +712,31 @@ async function beginRecording(){
     if(state.model?.id?.startsWith('gpt-live-1')||typeof composerVoice!=='undefined'&&composerVoice){endRealtime(message,true);return;}
     state.stopping=false;realtimeNotice(message);realtimeUi();}}
 }
+// Silence incoming sound locally while the user speaks. The live service still
+// hears the entire turn and controls cancellation. Never mute the microphone.
+function liveInterruption(state){
+  let hits=0,floor=0.003,timer,ownedSpeaker=null;
+  function release(){
+    clearTimeout(timer);hits=0;state.barging=false;
+    if(ownedSpeaker){ownedSpeaker.muted=false;ownedSpeaker=null;}
+  }
+  function sample(level){
+    if(!Number.isFinite(level)||state!==rt||state.idleEnded)return;
+    const threshold=Math.max(state.barging?0.011:0.018,floor*2.6);
+    // Track steady noise slowly on attack and quickly through speech gaps.
+    floor+=(level-floor)*(level<floor?0.32:0.008);
+    if(level<threshold){hits=0;return;}
+    if(!state.barging&&++hits<2)return;
+    if(state.rtc){
+      const speaker=$('liveSpeaker');
+      if(speaker&&!speaker.muted){ownedSpeaker=speaker;speaker.muted=true;}
+    }else if(!state.barging)stopPlayback(state);
+    state.barging=true;
+    // A timer also restores the speaker if a device stops producing frames.
+    clearTimeout(timer);timer=setTimeout(release,430);
+  }
+  return {sample,release};
+}
 function microphoneError(e){return e.name==='NotAllowedError'?t("麦克风权限未开启，请在浏览器地址栏允许本站使用麦克风。"):['NotFoundError','OverconstrainedError'].includes(e.name)?t('所选麦克风不可用，请选择其他设备后重试。'):e.message;}
 async function openMicrophone(state){
     if(!navigator.mediaDevices?.getUserMedia||!state.audio.audioWorklet)throw new Error(t('音频设备未能启动，请检查系统音频设置。'));
@@ -674,7 +752,7 @@ async function openMicrophone(state){
 }
 async function finishRecording(){
   const state=rt;if(!state?.recording||state.stopping)return;state.stopping=true;realtimeUi();
-  clearTimeout(state.micTimer);realtimeMicStatus('');
+  state.barge?.release();clearTimeout(state.micTimer);realtimeMicStatus('');
   state.source?.disconnect();state.stream?.getTracks().forEach(t=>t.stop());state.stream=null;
   try{
     if(state.rtc)await state.rtc.setMicrophone(null);
@@ -701,7 +779,7 @@ async function settleRealtimeReceipt(id,owner){
 }
 function endRealtime(message=t("实时连接已结束。"),normal=false){
   const state=rt;
-  state?.context?.close();
+  state?.barge?.release();state?.context?.close();
   if(state?.progressTimer)liveProgress(state,'');
   if(state?.rejectionTimer)clearTimeout(state.rejectionTimer);
   if(state?.declineTimer)clearTimeout(state.declineTimer);

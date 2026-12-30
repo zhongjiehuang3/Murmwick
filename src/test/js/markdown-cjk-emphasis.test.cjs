@@ -50,3 +50,33 @@ test('renders padded Chinese labels in paragraphs and list items without showing
   assert.match(html, /<strong>核心：<\/strong>保持静止/);
   assert.doesNotMatch(html, /\*\*/);
 });
+
+test('offsets from a different Unicode representation cannot split a Markdown link or duplicate a source',()=>{
+  const url='https://example.org/projects/two-node-system/';
+  const source='🌐 东京节点（[架构说明]('+url+')）。';
+  const element={innerHTML:'',querySelectorAll:()=>[],append(node){this.list=node;}};
+  ctx.document={createElement:()=>({children:[],append(child){this.children.push(child);}})};
+  ctx.renderMarkdown(element,source,[
+    {url,title:'架构说明',end_index:source.indexOf('system')+1},
+    {url,title:'duplicate',end_index:1},
+    {url:'javascript:alert(1)',title:'invalid',end_index:2}
+  ]);
+  assert.equal(element.innerHTML,render(source));
+  assert.ok(element.innerHTML.includes('href="'+url+'"'));
+  assert.equal(element.list.children.length,1);
+  assert.equal(element.list.children[0].href,url);
+});
+
+test('brief lookup keeps the cited destinations visible and folds only repeated references',()=>{
+  const node=tag=>({tag,children:[],append(...items){this.children.push(...items);}});
+  const a='https://example.org/a',b='https://example.org/b';
+  const inline={href:a,textContent:'A'};
+  const root={...node('div'),querySelectorAll:q=>q==='a'?[inline]:[]};
+  ctx.document={createElement:node};
+  ctx.renderMarkdown(root,'[A]('+a+')',[{url:a,title:'Full title A'},{url:b,title:'Full title B'}],{compactSources:true});
+  const list=root.children[0];
+  assert.equal(list.children[0].href,b);
+  assert.equal(list.children[1].tag,'details');
+  assert.equal(list.children[1].children[1].children[0].href,a);
+  assert.equal(inline.rel,'noopener noreferrer');
+});

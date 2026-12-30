@@ -60,7 +60,7 @@ test('Live audio and interleaved transcripts are handled without Realtime respon
     { text: '呀', start_ms: 500, end_ms: 800 },
   ]);
 });
-test('Live keeps a continuous transcript together when a source card arrives', () => {
+test('an unmatched citation never creates a reply or interrupts an input fragment', () => {
   const search = require('../../main/webapp/realtime-search-ui.js'),
     messages = [],
     state = { model: { id: 'gpt-live-1' }, webSearch: true };
@@ -98,7 +98,6 @@ test('Live keeps a continuous transcript together when a source card arrives', (
       ['user', '第一句'],
       ['assistant', '回应'],
       ['user', '第二句继续'],
-      ['assistant', '联网搜索来源'],
     ]
   );
   assert.deepEqual(JSON.parse(JSON.stringify(messages[2].liveFragments)), [
@@ -192,7 +191,7 @@ test('Live search reports status and keeps safe sources separate by delegation',
     state = { model: { id: 'gpt-live-1' }, webSearch: true };
   const ctx = vm.createContext({
     rt: state,
-    StarRealtimeSearch: search,
+    StarRealtimeSearch: search, $:()=>({}), setTimeout:()=>1, clearTimeout(){},
     t: x => x,
     queueRender() {},
     realtimeNotice: s => notices.push(s),
@@ -206,6 +205,10 @@ test('Live search reports status and keeps safe sources separate by delegation',
   vm.runInContext(section('function rtEvent(event){', "$('connectRealtime').onclick"), ctx);
   ctx.rtEvent({ type: 'murmwick.live_search', status: 'searching', delegationId: 'd1' });
   ctx.rtEvent({ type: 'murmwick.live_search', status: 'completed', delegationId: 'd1' });
+  const reasoning=(delegationId,status,answer)=>ctx.rtEvent({type:'murmwick.live_reasoning',delegationId,status,answer});
+  const ask=delta=>ctx.rtEvent({type:'session.input_transcript.delta',delta});
+  ask('First question');
+  reasoning('d1','thinking');
   for (const event of [
     { type: 'murmwick.live_citation', delegationId: 'd1', url: 'https://example.com/a', title: 'First' },
     { type: 'murmwick.live_citation', delegationId: 'd1', url: 'https://example.com/a', title: 'Duplicate' },
@@ -214,14 +217,20 @@ test('Live search reports status and keeps safe sources separate by delegation',
   ])
     ctx.rtEvent(event);
   assert.deepEqual(notices, ['正在联网搜索…', '联网搜索完成，正在整理回答。']);
-  assert.equal(messages.length, 2);
-  assert.equal(messages[0].content, '联网搜索来源');
+  assert.equal(messages.length,1);
+  reasoning('d1','completed','First answer');
+  ask('Second question');
+  reasoning('d2','thinking');
+  reasoning('d2','completed','Second answer');
+  ctx.rtEvent({type:'murmwick.live_citation',delegationId:'d2',url:'https://example.org/b',title:'Second'});
+  ctx.rtEvent({type:'murmwick.live_citation',delegationId:'d1',url:'https://example.org/stale',title:'Stale'});
+  assert.deepEqual(messages.map(m=>m.content),['First question','First answer','Second question','Second answer']);
   assert.deepEqual(
-    messages.map(m => m.details.webCitations.length),
+    messages.filter(m=>m.role==='assistant').map(m => m.details.webCitations.length),
     [1, 1]
   );
-  assert.equal(messages[0].details.webCitations[0].url, 'https://example.com/a');
-  assert.equal(messages[0].realtimeReplyPending, undefined);
+  assert.equal(messages[1].details.webCitations[0].url, 'https://example.com/a');
+  assert.equal(messages[1].realtimeReplyPending, undefined);
 });
 test('Live microphone resumes and mutes without sending Realtime turn controls', async () => {
   const sent = [],
@@ -439,15 +448,15 @@ test('the verified answer is visible before speech and late transcripts do not d
   assert.equal(ui.liveThinking.hidden,false);
   reasoning('completed','A maple leaf.');
   reasoning('completed','A maple leaf.');
-  assert.equal(messages.length,3);
-  assert.equal(messages[2].content,'A maple leaf.');
-  assert.equal(messages[2].realtimeReplyPending,undefined);
+  assert.equal(messages.length,2);
+  assert.equal(messages[1].content,'A maple leaf.');
+  assert.equal(messages[1].realtimeReplyPending,undefined);
   assert.equal(ui.liveThinking.hidden,true);
   assert.equal(timers.size,0);
   ctx.rtEvent({type:'session.output_transcript.delta',delta:'A maple ',start_ms:3000,end_ms:3400});
   ctx.rtEvent({type:'session.output_transcript.delta',delta:'leaf.',start_ms:3400,end_ms:3700});
-  assert.equal(messages.length,3);
-  assert.equal(messages[2].content,'A maple leaf.');
+  assert.equal(messages.length,2);
+  assert.equal(messages[1].content,'A maple leaf.');
   ctx.rtEvent({type:'session.input_transcript.delta',delta:'Why?',start_ms:3900,end_ms:4300});
   assert.equal(messages.at(-1).content,'Why?');
   reasoning('thinking');
@@ -495,4 +504,63 @@ test('a safety refusal clears only the pending turn and leaves the microphone co
   assert.equal(ui.liveThinking.hidden,false);
   timers[0]();
   assert.equal(ui.realtimeNotice.textContent,'');
+});
+
+test('a late delegated answer retains its original question, sources and diagram across an interruption',()=>{
+  const messages=[],state={model:{id:'gpt-live-1.2'},ready:true,webSearch:true};
+  const ctx=vm.createContext({
+    rt:state,current:{messages},StarRealtimeSearch:require('../../main/webapp/realtime-search-ui.js'),
+    StarVisuals:require('../../main/webapp/visuals.js'),$:()=>({}),t:v=>v,setTimeout:()=>1,clearTimeout(){},
+    queueRender(){},render(){},realtimeUi(){},realtimeNotice(){}
+  });
+  vm.runInContext(section('function addRtMessage(', "$('connectRealtime').onclick"),ctx);
+  const ask=(delta,start_ms)=>ctx.rtEvent({type:'session.input_transcript.delta',delta,start_ms,end_ms:start_ms+500});
+  const step=(delegationId,status,answer)=>ctx.rtEvent({type:'murmwick.live_reasoning',delegationId,status,answer});
+  const cite=delegationId=>ctx.rtEvent({type:'murmwick.live_citation',delegationId,url:'https://example.org/terms',title:'Terms'});
+  ask('What is confirmed?',0);
+  step('one','thinking');
+  ctx.rtEvent({type:'session.output_transcript.delta',delta:'Checking.',start_ms:600,end_ms:1200});
+  ctx.rtEvent({type:'murmwick.explanation',spec:JSON.stringify({version:1,kind:'bars',title:'Costs',items:[{label:'A',value:1},{label:'B',value:2}]})});
+  cite('one');
+  ask('What else?',5000);
+  step('one','completed','The published price.');
+  assert.equal(messages.length,3);
+  assert.equal(messages[1].voiceTranscript,'The published price.');
+  assert.match(messages[1].content,/Costs/);
+  assert.doesNotMatch(messages[1].content,/Checking/);
+  assert.equal(messages[1].details.webCitations.length,1);
+  assert.equal(messages[2].content,'What else?');
+  step('two','thinking');
+  cite('two');
+  step('two','failed');
+  ctx.rtEvent({type:'session.output_transcript.delta',delta:'The terms are unclear.',start_ms:5800,end_ms:6500});
+  assert.equal(messages[3].content,'The terms are unclear.');
+  assert.equal(messages[3].details,undefined);
+  ask('And the address?',9000);
+  step('three','thinking');
+  ask('On file?',13000);
+  step('three','completed','The listed address.');
+  assert.deepEqual(messages.slice(-3).map(m=>m.content),['And the address?','The listed address.','On file?']);
+  assert.equal(state.liveTranscripts.user,messages.at(-1));
+});
+
+test('Live sidetone gate yields on sustained speech, recovers, and respects existing mute',()=>{
+  let release, stopped=0;
+  const state={rtc:{}},speaker={muted:false};
+  const ctx=vm.createContext({rt:state,$:()=>speaker,stopPlayback:()=>stopped++,
+    setTimeout:(fn,ms)=>{assert.equal(ms,430);release=fn;return 1;},clearTimeout(){}});
+  vm.runInContext(section('function liveInterruption(state){','function microphoneError('),ctx);
+  const gate=ctx.liveInterruption(state);
+  for(const v of [0.004,0.005,0.09,0,0.08])gate.sample(v);
+  assert.equal(speaker.muted,false);
+  gate.sample(0.08);
+  assert.equal(speaker.muted,true);
+  release();
+  assert.equal(speaker.muted,false);
+  speaker.muted=true;
+  gate.sample(.12);gate.sample(.12);gate.release();
+  assert.equal(speaker.muted,true);
+  state.rtc=null;gate.sample(.16);gate.sample(.16);gate.sample(.12);
+  assert.equal(stopped,1);assert.equal(state.barging,true);
+  gate.release();assert.equal(state.barging,false);
 });

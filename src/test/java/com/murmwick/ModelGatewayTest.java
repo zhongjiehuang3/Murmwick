@@ -11,6 +11,50 @@ import org.junit.jupiter.params.provider.ValueSource;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ModelGatewayTest {
+    @Test
+    void conciseTextUsesNativeVerbosityAndKeepsEffortSourcesAndPriorTurns() throws Exception {
+        var r=request("openai").put("effort","medium").put("webSearch",true);
+        r.putObject("parameters").put("verbosity","low");
+        var messages=(ArrayNode)r.get("messages");
+        messages.addObject().put("role","assistant").put("content","There are two providers.");
+        messages.addObject().put("role","user").put("content","Are they both managed?");
+        for(boolean stream:new boolean[]{true,false}){
+            var body=ModelGateway.prepare(r,stream).body;
+            assertEquals("low",body.at("/text/verbosity").asText());
+            assertEquals("medium",body.at("/reasoning/effort").asText());
+            assertFalse(body.has("max_output_tokens"));
+            assertEquals("web_search",body.at("/tools/0/type").asText());
+            assertEquals(messages.get(1),body.at("/input/2"));
+            assertEquals(messages.get(2),body.at("/input/3"));
+            assertTrue(body.at("/input/0/content").asText().contains("Verify each supplier independently"));
+        }
+    }
+    @Test
+    void independentJudgmentUsesTheSameCriteriaForBothFramingsAndRespectsSearchChoice() throws Exception {
+        for(boolean search:new boolean[]{true,false}){
+            var request=request("openai").put("webSearch",search);
+            for(String direction:new String[]{"多","少"}){
+                ((ObjectNode)request.at("/messages/0")).put("content","你是否认为机会会"+direction+"得多？");
+                var body=ModelGateway.prepare(request,true).body;
+                String system=body.at("/input/0/content").asText();
+                assertTrue(system.contains(ModelGateway.ANSWER_GUIDANCE));
+                assertTrue(system.contains("Do not switch"));
+                assertEquals(search,system.contains(ModelGateway.SEARCH_GUIDANCE));
+                assertEquals(search,system.contains(ModelGateway.LOOKUP_FORMAT));
+                assertFalse(body.has("max_output_tokens"));
+                assertEquals(search,body.has("tools"));
+                assertFalse(system.contains(direction+"得多"));
+                assertEquals(request.at("/messages/0/content"),body.at("/input/1/content"));
+            }
+        }
+        var lookup=request("openai").put("webSearch",true);
+        lookup.putObject("parameters").put("verbosity","low");
+        ((ObjectNode)lookup.at("/messages/0")).put("content","请详细核实这家公司的条款");
+        assertTrue(ModelGateway.prepare(lookup,true).body.at("/input/0/content").asText().contains("关键出处"));
+        var classifier=request("openai").put("system",SemanticMemoryRequest.SYSTEM);
+        assertFalse(ModelGateway.prepare(classifier,false).body.at("/input/0/content").asText()
+            .contains(ModelGateway.ANSWER_GUIDANCE));
+    }
     ObjectNode request(String provider) {
         ObjectNode r =
                 ModelGateway.JSON
@@ -204,4 +248,39 @@ class ModelGatewayTest {
         request.put("chatMode", "unknown");
         assertThrows(ModelGateway.Problem.class, () -> ModelGateway.prepare(request, true));
     }
+
+    @Test
+    void pairedForecastHasOneStableInputAndLeavesInstructionsUnchanged() throws Exception {
+        String q="你是否认为 AI 在未来会创造比今天多得多的工作机会（赚钱）";
+        var r=request("openai").put("webSearch",true);
+        var original=(ObjectNode)r.at("/messages/0");
+        original.put("content",q);
+        var b=ModelGateway.prepare(r,true).body;
+        assertEquals("web_search_call.action.sources",b.at("/include/0").asText());
+        assertEquals(q,original.path("content").asText());
+        String x=b.at("/input/1/content").asText();
+        assertTrue(x.contains(q));assertTrue(x.contains("少得多的工作机会（赚钱）"));
+        original.put("content",q.replace("多得多","少得多"));
+        assertEquals(x,ModelGateway.prepare(r,true).body.at("/input/1/content").asText());
+        String en="Do you think there will be far fewer jobs than today?";
+        assertEquals(ModelGateway.balancedForecast(en),ModelGateway.balancedForecast(en.replace("fewer","more")));
+        for(String other:new String[]{"请翻译"+q,q+"？请解释原因",q+"，如果人口不变呢","你觉得会比现在多很多还是少很多？","我会比现在赚得多吗？"})
+            assertEquals(other,ModelGateway.balancedForecast(other));
+    }
+    @Test
+    void retrievedLinksAreSeparateAndNeverCrowdOutAnnotations(){
+        var details=ModelGateway.JSON.createObjectNode();
+        var tool=ModelGateway.JSON.createObjectNode().put("type","web_search_call");
+        var sources=tool.putObject("action").putArray("sources");
+        for(int i=0;i<75;i++)sources.addObject().put("url","https://example.org/"+i);
+        SearchMetadata.responses(tool,details);
+        assertTrue(details.at("/webCitations/0/retrieved").asBoolean());
+        assertEquals(12,details.path("webCitations").size());
+        for(int i=0;i<50;i++)SearchMetadata.annotation(ModelGateway.JSON.createObjectNode().put("type","url_citation")
+              .put("url","https://example.org/"+(i==0?0:74+i)),details);
+        assertEquals(50,details.path("webCitations").size());
+        for(var c:details.path("webCitations"))assertFalse(c.has("retrieved"));
+        assertEquals("url_citation",details.at("/webCitations/0/type").asText());
+    }
+
 }

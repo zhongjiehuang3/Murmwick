@@ -205,3 +205,18 @@ for (const composer of [false, true])
     assert.equal(vm.runInContext('rt===null&&!rtConnecting', ctx), true);
     assert.match($(composer ? 'error' : 'realtimeNotice').textContent, /麦克风权限/);
   });
+
+test('a long illustrated answer retains the user question, conclusion and caveat within the voice budget',()=>{
+  const advanced=src('advanced');
+  const ctx=vm.createContext({TextEncoder,TextDecoder,StarRealtimeSearch:require('../../main/webapp/realtime-search-ui.js')});
+  vm.runInContext(advanced.slice(advanced.indexOf('function liveHistory('),advanced.indexOf('function currentLiveHistory')),ctx);
+  const drawing=['```star-explain',JSON.stringify({title:'原理',items:['坐标'.repeat(1200)]}),'```'].join('\n');
+  const history=ctx.liveHistory([{role:'user',content:'这里指的是哪家公司？'},
+    {role:'assistant',content:'示例公司。\n'+drawing+'\n'+'🌱文字'.repeat(2000)+'仍需核实。'}]);
+  assert.equal(history.length,2);
+  assert.equal(history[0].content,'这里指的是哪家公司？');
+  assert.match(history[1].content,/^示例公司。\n原理/);
+  assert.match(history[1].content,/仍需核实。$/);
+  assert.doesNotMatch(history[1].content,/�|坐标|star-explain/);
+  assert.ok(Buffer.byteLength(history.map(m=>m.content).join(''))<=6000);
+});
