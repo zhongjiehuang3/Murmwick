@@ -19,8 +19,10 @@ try {
         if (!$certificate.HasPrivateKey) { throw 'The signing certificate has no accessible private key.' }
         $signArguments = @('sign', '/sha1', $SigningThumbprint, '/fd', 'SHA256', '/tr', $TimestampUrl.AbsoluteUri, '/td', 'SHA256')
     }
-    $version = (Get-Content version.txt -Raw).Trim()
-    if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid desktop version.' }
+    # Numeric metadata for .NET and Inno Setup only. All fields fit UInt16.
+    $builtAt = [DateTime]::UtcNow
+    $slot = [int][Math]::Floor($builtAt.TimeOfDay.TotalSeconds / 2)
+    $version = '{0}.{1}.{2}' -f $builtAt.Year, $builtAt.DayOfYear, $slot
 
     $output = Join-Path $PSScriptRoot 'out'
     $app = Join-Path $output 'app'
@@ -108,7 +110,7 @@ try {
     } else { (git rev-parse HEAD).Trim() }
     if ($commit -notmatch '^[0-9a-f]{40}$') { throw 'Invalid source commit.' }
     [ordered]@{
-        version = $version
+        builtAtUtc = $builtAt.ToString("o")
         platform = 'windows'
         architecture = 'x64'
         minimumBuild = $minimumWindowsVersion.Build

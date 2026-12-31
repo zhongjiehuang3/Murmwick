@@ -2,8 +2,6 @@
   const toggle = document.getElementById('download-language');
   const fields = [...document.querySelectorAll('[data-text]')];
   const title = document.title;
-  const build = document.getElementById('download-build');
-  let version = '';
   const english = Object.fromEntries(fields.map(field => [field.dataset.text, field.textContent]));
   const chinese = {
     title: 'Murmwick Windows 版',
@@ -30,24 +28,12 @@
     document.documentElement.lang = locale;
     document.title = useChinese ? '下载 Murmwick' : title;
     for (const field of fields) field.textContent = strings[field.dataset.text];
-    if (version) {
-      build.textContent = (useChinese ? '当前安装包 ' : 'Current installer ') + version;
-      build.hidden = false;
-    }
     toggle.lang = useChinese ? 'en' : 'zh-CN';
     toggle.textContent = useChinese ? 'English' : '中文';
   }
   let locale = StarStore.preference('language', 'en') === 'zh' ? 'zh-CN' : 'en';
   render(locale);
   toggle.hidden = false;
-  fetch('windows/preview/murmwick-windows.json', {cache: 'no-store'})
-    .then(response => response.ok ? response.json() : null)
-    .then(manifest => {
-      if (manifest?.platform === 'windows' && /^\d+\.\d+\.\d+$/.test(manifest.version)) {
-        version = manifest.version;
-        render(locale);
-      }
-    }).catch(() => { /* The static download links also work without metadata. */ });
   toggle.addEventListener('click', () => {
     locale = locale === 'en' ? 'zh-CN' : 'en';
     render(locale);

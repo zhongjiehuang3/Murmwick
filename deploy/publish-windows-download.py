@@ -36,9 +36,8 @@ def digest(file):
 
 def metadata(source):
     manifest = json.loads((source / MANIFEST).read_text(encoding="utf-8-sig"))
-    version = manifest["version"]
     if (
-        not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+        not re.fullmatch(r"[0-9a-f]{40}", manifest["commit"])
         or manifest["platform"] != "windows"
         or manifest["architecture"] != "x64"
         or manifest["asset"] != ASSET
@@ -183,7 +182,7 @@ def exchange_directories(left, right):
         raise OSError(error, os.strerror(error), right)
 
 
-def attach_preview(downloads, archived, release, group, expected_sha):
+def attach_preview(downloads, assets, release, group, expected_sha):
     target = downloads / PREVIEW_PATH
     create_directory(target.parent, group)
     if target.is_symlink():
@@ -202,7 +201,12 @@ def attach_preview(downloads, archived, release, group, expected_sha):
         staging = Path(temp) / "preview"
         create_directory(staging, group)
         for asset in release_files(release):
-            os.link(archived / asset, staging / asset)
+            copy = staging / asset
+            shutil.copyfile(assets / asset, copy)
+            os.chown(copy, 0, group)
+            copy.chmod(0o640)
+        if metadata(staging) != release:
+            raise SystemExit("Staged download did not match the verified assets.")
         if replacing:
             exchange_directories(staging, target)
         else:
@@ -221,7 +225,6 @@ def publish(args):
 
 def publish_locked(args, group):
     release = metadata(args.assets)
-    version = release["version"]
     downloads = args.webapp / "downloads"
     create_directory(downloads, group)
 
@@ -244,7 +247,7 @@ def publish_locked(args, group):
             raise SystemExit("The page must link to the Windows source archive and its checksum.")
         for name, reference in (
             ("download.css", b'href="download.css"'),
-            ("download.js", b'src="download.js"'),
+            ("download.js", b'src="download.js'),
         ):
             if reference in page and (file := args.page.with_name(name)).is_file():
                 target = downloads / name
@@ -258,39 +261,14 @@ def publish_locked(args, group):
         if page != old_page and old_page_hash != args.expect_page_sha256:
             raise SystemExit("The current download page changed. Check the live contents.")
 
-    archived = args.archive / version
-    if archived.is_symlink():
-        raise SystemExit("The release archive path is a symlink.")
-    if not archived.exists():
-        staging = Path(tempfile.mkdtemp(prefix=".incoming-", dir=args.archive))
-        try:
-            os.chown(staging, 0, group)
-            staging.chmod(0o750)
-            for asset in release_files(release):
-                target = staging / asset
-                shutil.copyfile(args.assets / asset, target)
-                os.chown(target, 0, group)
-                target.chmod(0o640)
-            if metadata(staging) != release:
-                raise SystemExit("Archived release verification failed.")
-            staging.rename(archived)
-        finally:
-            if staging.exists():
-                shutil.rmtree(staging)
-    elif metadata(archived) != release:
-        raise SystemExit("An archive for this version already contains different files.")
-
     if args.qwen_model or (args.archive / "models" / QWEN_SHA).exists():
         attach_qwen(downloads, args.archive, args.qwen_model, args.assets, group)
-    attach_preview(downloads, archived, release, group, args.expect_preview_sha256)
+    attach_preview(downloads, args.assets, release, group, args.expect_preview_sha256)
     for target, content in page_assets.items():
         atomic_write(target, content, group)
     if page is not None and page != old_page:
         if landing.is_symlink() or digest(landing) != old_page_hash:
             raise SystemExit("The current download page changed. Check the live contents.")
-        preimage = args.archive / f"page-before-{old_page_hash}.html"
-        if not preimage.exists():
-            atomic_write(preimage, old_page, group)
         atomic_write(landing, page, group)
     print(f"Murmwick Windows preview: {release['bytes']} bytes, SHA-256 {release['sha256']}")
 
@@ -298,7 +276,7 @@ def publish_locked(args, group):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", type=Path, required=True)
-    parser.add_argument("--webapp", type=Path, default=Path("/var/lib/tomcat/webapps/murmwick"))
+    parser.add_argument("--webapp", type=Path, default=Path("/var/lib/application-cluster/app-config/brand-apps/murmwick"))
     parser.add_argument(
         "--archive", type=Path, default=Path("/var/lib/application-cluster/murmwick-windows-releases")
     )

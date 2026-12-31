@@ -5,6 +5,8 @@
 AppId={{DBCF9DCE-8C6E-4A9B-88C3-AD65099013B1}
 AppName={#Product}
 AppVersion={#Version}
+AppVerName={#Product}
+UninstallDisplayName={#Product}
 AppPublisher=Murmwick
 AppPublisherURL=https://murmwick.zhongjiehuang.com/
 AppSupportURL=https://github.com/zhongjiehuang1/Murmwick/issues
