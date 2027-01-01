@@ -1,3 +1,4 @@
+const createVoiceContext = require('./voice-context.cjs');
 'use strict';
 const test = require('node:test'),
   assert = require('node:assert/strict'),
@@ -87,7 +88,7 @@ function harness({ previous, prepareGate, dispatchGate, resumeGate } = {}) {
       return () => true;
     },
   };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: null,
     rtGeneration: 0,
     rtConnecting: false,

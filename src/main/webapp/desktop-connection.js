@@ -8,7 +8,7 @@ window.MurmwickDesktopConnection = (() => {
   const challenge = params.get('desktopChallenge') || '';
   const token = /^[A-Za-z0-9_-]{43}$/;
   const pending = Number.isInteger(port) && port >= 1024 && port <= 65535 && token.test(state) && token.test(challenge);
-  let dialog, message, status, action, email = '';
+  let dialog, message, status, action, provider, providerName, email = '';
   const text = (en, zh) => language === 'zh' ? zh : en;
   const node = (tag, label) => Object.assign(document.createElement(tag), {textContent: label});
 
@@ -55,12 +55,13 @@ window.MurmwickDesktopConnection = (() => {
       else {
         if (!response.ok) throw Error();
         const identity = await response.json();
+        provider=identity.providerId||'openai';providerName=identity.providerName||'OpenAI';
         email = identity.signedIn && typeof identity.email === 'string' ? identity.email : '';
       }
       status.textContent = '';
       message.textContent = email
-        ? text(`Connect as ${email}. The desktop app will receive your saved OpenAI key and your chat model from this browser. When account memory is enabled, saved notes sync with this PC.${syncChats ? ' New desktop chats and their messages and replies will sync to this Murmwick account.' : ''}`,
-               `以 ${email} 连接。桌面应用会读取你已保存的 OpenAI 密钥及此浏览器选用的对话模型。开启账号记忆后，保存的记忆会与这台电脑同步。${syncChats ? '新建桌面对话、提问和回复将同步到此 Murmwick 账号。' : ''}`)
+        ? text(`Connect as ${email}. The desktop app will receive your saved ${providerName} key and your chat model from this browser. When account memory is enabled, saved notes sync with this PC.${syncChats ? ' New desktop chats and their messages and replies will sync to this Murmwick account.' : ''}`,
+               `以 ${email} 连接。桌面应用会读取你已保存的 ${providerName} 密钥及此浏览器选用的对话模型。开启账号记忆后，保存的记忆会与这台电脑同步。${syncChats ? '新建桌面对话、提问和回复将同步到此 Murmwick 账号。' : ''}`)
         : text('Sign in with your Murmwick account, then approve this connection.', '请登录 Murmwick 账号，然后确认连接。');
       action.textContent = email ? text('Connect this PC', '连接这台电脑') : text('Sign in', '登录');
       action.onclick = email ? approve : () => {
@@ -77,7 +78,7 @@ window.MurmwickDesktopConnection = (() => {
   async function approve() {
     action.disabled = true;
     try {
-      const model = directionSettings.get('openai|general') || settings.get('openai') || '';
+      const model = directionSettings.get(provider+'|general') || settings.get(provider) || '';
       const response = await fetch('api/account', {
         method: 'POST', cache: 'no-store',
         headers: {'Content-Type': 'application/json', 'X-Murmwick-Client': 'web'},

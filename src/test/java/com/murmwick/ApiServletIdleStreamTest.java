@@ -110,6 +110,171 @@ class ApiServletIdleStreamTest {
         }
     }
 
+    private static AtomicTransactionsTest.Capture progress(HttpSession session, byte[] raw) throws Exception {
+        var request = stopRequest(session, raw);
+        when(request.getPathInfo()).thenReturn("/provider-operation");
+        when(request.getHeader("X-Murmwick-Progress")).thenReturn("summary-v1");
+        var result = new AtomicTransactionsTest.Capture();
+        new ApiServlet().doPost(request, result.response);
+        verify(result.response).setHeader("Cache-Control", "no-store");
+        return result;
+    }
+
+    @Test
+    void publicSummaryIsBoundToTheLiveGuestStreamAndDoesNotNeedAHeavySlot() throws Exception {
+        String id = UUID.randomUUID().toString();
+        var input = ModelGateway.JSON.createObjectNode()
+                            .put("operationId", id)
+                            .put("ownerTab", "a".repeat(32))
+                            .put("expectedEmail", "");
+        var owner = mock(HttpSession.class);
+        when(owner.getId()).thenReturn("session");
+        when(owner.getAttribute(GuestSessionServlet.IDENTITY)).thenReturn("guest");
+        var raw = ModelGateway.JSON.writeValueAsBytes(input);
+        try (var permit = ProviderAdmission.tryEnter(); var stream = ChatStreamStop.register(owner, input, id)) {
+            assertNotNull(permit);
+            stream.summary.append("public ");
+            assertEquals("public ",
+                    ModelGateway.JSON.readTree(progress(owner, raw).bytes.toByteArray())
+                            .path("reasoningSummary")
+                            .asText());
+            stream.summary.append("summary");
+            var body = ModelGateway.JSON.readTree(progress(owner, raw).bytes.toByteArray());
+            assertEquals("public summary", body.path("reasoningSummary").asText());
+            assertEquals("SENT", body.path("operationState").asText());
+            assertEquals(3, body.size());
+            assertEquals(204, progress(null, raw).status.get());
+            assertEquals(204,
+                    progress(owner,
+                            ModelGateway.JSON.writeValueAsBytes(input.deepCopy().put("ownerTab", "b".repeat(32))))
+                            .status.get());
+            assertEquals(413, progress(owner, new byte[2049]).status.get());
+            when(owner.getAttribute(GuestSessionServlet.IDENTITY)).thenReturn("another guest");
+            assertEquals(204, progress(owner, raw).status.get());
+            when(owner.getAttribute(GuestSessionServlet.IDENTITY)).thenReturn("guest");
+            assertFalse(stream.requested());
+        }
+        assertEquals(204, progress(owner, raw).status.get());
+    }
+
+    @Test
+    void liveReplyUsesBoundedReplayableOffsetsAndStopsAtTheSessionBoundary() throws Exception {
+        String id = UUID.randomUUID().toString();
+        var input = ModelGateway.JSON.createObjectNode()
+                            .put("operationId", id)
+                            .put("ownerTab", "a".repeat(32))
+                            .put("expectedEmail", "");
+        var owner = mock(HttpSession.class);
+        when(owner.getId()).thenReturn("session");
+        when(owner.getAttribute(GuestSessionServlet.IDENTITY)).thenReturn("guest");
+        byte[] raw = ModelGateway.JSON.writeValueAsBytes(input);
+        try (var stream = ChatStreamStop.register(owner, input, id)) {
+            String first = "字".repeat(ChatStreamStop.REPLY_CHUNK - 1);
+            stream.text.append(first).append("🌊后续");
+            for (int attempt = 0; attempt < 2; attempt++) {
+                var part = replyProgress(owner, raw, "0");
+                assertEquals(first, part.path("textDelta").asText());
+                assertTrue(part.path("moreText").asBoolean());
+            }
+            stream.text.append("追加");
+            var rest = replyProgress(owner, raw, String.valueOf(first.length()));
+            assertEquals(first.length(), rest.path("textOffset").asInt());
+            assertEquals("🌊后续追加", rest.path("textDelta").asText());
+            assertFalse(rest.path("moreText").asBoolean());
+            assertEquals("",
+                    replyProgress(owner, raw, String.valueOf(stream.text.length())).path("textDelta").asText());
+            for (String invalid : new String[] {"-1", "1000001", "16384", "01", "abc"}) {
+                var request = stopRequest(owner, raw);
+                when(request.getPathInfo()).thenReturn("/provider-operation");
+                when(request.getHeader("X-Murmwick-Progress")).thenReturn("summary-v1");
+                when(request.getHeader("X-Murmwick-Reply-Offset")).thenReturn(invalid);
+                var result = new AtomicTransactionsTest.Capture();
+                new ApiServlet().doPost(request, result.response);
+                assertEquals(400, result.status.get());
+                assertEquals(0, result.bytes.size());
+            }
+            when(owner.getAttribute(GuestSessionServlet.IDENTITY)).thenReturn("other");
+            assertTrue(replyProgress(owner, raw, "0").isMissingNode());
+        }
+        assertTrue(replyProgress(owner, raw, "0").isMissingNode());
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode replyProgress(
+            HttpSession session, byte[] raw, String offset) throws Exception {
+        var request = stopRequest(session, raw);
+        when(request.getPathInfo()).thenReturn("/provider-operation");
+        when(request.getHeader("X-Murmwick-Progress")).thenReturn("summary-v1");
+        when(request.getHeader("X-Murmwick-Reply-Offset")).thenReturn(offset);
+        var result = new AtomicTransactionsTest.Capture();
+        new ApiServlet().doPost(request, result.response);
+        assertEquals(result.bytes.size() == 0 ? 204 : 200, result.status.get());
+        return ModelGateway.JSON.readTree(result.bytes.toByteArray());
+    }
+
+    @Test
+    void secondLoginCanReadButCannotCancelOrCrossAccounts() throws Exception {
+        var id = UUID.randomUUID().toString();
+        var input = ModelGateway.JSON.createObjectNode()
+                            .put("operationId", id)
+                            .put("ownerTab", "a".repeat(32))
+                            .put("expectedEmail", "owner@example.test");
+        var computer = mock(HttpSession.class);
+        var phone = mock(HttpSession.class);
+        when(computer.getId()).thenReturn("computer");
+        when(phone.getId()).thenReturn("phone");
+        for (var session : java.util.List.of(computer, phone)) {
+            when(session.getAttribute("murmwick.account.id")).thenReturn(1L);
+            when(session.getAttribute("murmwick.account.email")).thenReturn("owner@example.test");
+            when(session.getAttribute("murmwick.account.generation")).thenReturn("generation");
+            when(session.getAttribute("murmwick.account.hash")).thenReturn(new byte[] {1});
+        }
+        try (var stream = ChatStreamStop.register(computer, input, id)) {
+            stream.summary.append("earlier");
+            stream.text.append("hello");
+            var reader = ChatStreamStop.forProgress(phone, input, id);
+            assertSame(stream, reader);
+            assertEquals("earlier", reader.snapshot());
+            var chunk = ModelGateway.JSON.createObjectNode();
+            assertTrue(reader.addReplyChunk(chunk, 0));
+            assertEquals("hello", chunk.path("textDelta").asText());
+            stream.text.append(" there");
+            assertTrue(reader.addReplyChunk(chunk, 5));
+            assertEquals(" there", chunk.path("textDelta").asText());
+            assertFalse(ChatStreamStop.request(phone, input, id));
+            assertFalse(stream.requested());
+            assertNull(ChatStreamStop.forProgress(phone, input.deepCopy().put("ownerTab", "b".repeat(32)), id));
+            when(phone.getAttribute("murmwick.account.id")).thenReturn(2L);
+            assertNull(ChatStreamStop.forProgress(phone, input, id));
+            when(phone.getAttribute("murmwick.account.id")).thenReturn(1L);
+            when(phone.getAttribute("murmwick.account.generation")).thenReturn("recreated");
+            assertNull(ChatStreamStop.forProgress(phone, input, id));
+            when(phone.getAttribute("murmwick.account.generation")).thenReturn("generation");
+            when(phone.getAttribute("murmwick.account.hash")).thenReturn(new byte[] {2});
+            assertNull(ChatStreamStop.forProgress(phone, input, id));
+            assertTrue(ChatStreamStop.request(computer, input, id));
+        }
+    }
+
+    @Test
+    void liveSummaryRejectsReplacedLoginEvenWithTheOriginalTab() throws Exception {
+        String id = UUID.randomUUID().toString();
+        var input = ModelGateway.JSON.createObjectNode()
+                            .put("operationId", id)
+                            .put("ownerTab", "a".repeat(32))
+                            .put("expectedEmail", "test@example.test");
+        var session = mock(HttpSession.class);
+        when(session.getId()).thenReturn("session");
+        when(session.getAttribute("murmwick.account.id")).thenReturn(1L);
+        when(session.getAttribute("murmwick.account.email")).thenReturn("test@example.test");
+        when(session.getAttribute("murmwick.account.generation")).thenReturn("generation");
+        when(session.getAttribute("murmwick.account.hash")).thenReturn(new byte[] {1});
+        try (var stream = ChatStreamStop.register(session, input, id)) {
+            assertSame(stream, ChatStreamStop.forProgress(session, input, id));
+            when(session.getAttribute("murmwick.account.hash")).thenReturn(new byte[] {2});
+            assertNull(ChatStreamStop.forProgress(session, input, id));
+        }
+    }
+
     private static HttpServletRequest stopRequest(HttpSession session, byte[] body)
             throws IOException {
         var request = mock(HttpServletRequest.class);
@@ -216,7 +381,8 @@ class ApiServletIdleStreamTest {
         try (var h = new ProviderOperationsTest.Harness()) {
             String id = UUID.randomUUID().toString(),
                     all =
-                            event("durable-result")
+                            "data: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"public summary\"}\n\n"
+                                    + event("durable-result")
                                     + "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n";
             var input = h.input(id);
             h.operations.claim(h.owner, id, "test:generate", input);
@@ -244,7 +410,9 @@ class ApiServletIdleStreamTest {
                                     throw new EOFException("synthetic disconnect");
                                 }
                             });
-            try (var context = ticket.enter()) {
+            var session=mock(HttpSession.class);
+            when(session.getId()).thenReturn("original");
+            try (var context = ticket.enter(); var stop=ChatStreamStop.register(session,input,id)) {
                 ProviderOperations.beforeExternal();
                 new ApiServlet(fake)
                         .relayStream(
@@ -254,8 +422,11 @@ class ApiServletIdleStreamTest {
                                 h.operations,
                                 h.owner,
                                 ticket,
-                                gate);
+                                gate,stop);
+                assertEquals("public summary",stop.summary.toString());
+                assertEquals("durable-result",stop.text.toString());
             }
+            assertEquals("public summary",h.other().status(h.owner,id).result().path("reasoningSummary").asText());
             assertEquals(
                     "durable-result", h.other().status(h.owner, id).result().path("text").asText());
         }

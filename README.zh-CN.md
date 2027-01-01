@@ -17,6 +17,7 @@ Murmwick 首个预览版提供双语网页工作区和 Windows 桌面应用，�
 - 可从已完成的对话直接下载生成的文本或 ZIP 文件。登录后，文件库也会保存一份。可从聊天或文件库把上传和生成的文件移到回收站。
 - 可在回收站多选文件，确认后永久删除。删除对话时默认保留文件。若勾选同时将对话中的文件移到回收站，从文件库引用的文件仍会保留。
 - 登录已有账户可保存对话、文件和加密的 API 密钥。当前不开放注册，访客可使用临时会话。
+- 最新的网页对话正在生成文字回复时，在另一台设备上登录同一账户，或刷新已登录的页面，即可查看已有的推理摘要和正文，并继续接收更新。摘要可展开或收起，仅在模型提供时显示。停止生成仍需使用原会话。访客只能在原标签页恢复进度。
 - 在个性化设置中开启账户记忆，可添加和更正偏好。后续对话可引用与问题相关的偏好和笔记。回复可显示提供给模型的笔记数量。自动提取和摘要可能产生 OpenAI 费用。
 - 可预览并确认新头像，或恢复默认头像。新登录默认在闲置十分钟后退出。打开菜单查看倒计时不会续期。
 - 在**设置 → 登录会话**中，可为可信设备上的本次登录选择**不限时**，查看已登录的浏览器和最近结束的最多八次登录，也可以单独退出某台设备。每个账户最多保留 16 个不限时登录。在同一个浏览器用户配置中，关闭浏览器、重启电脑、应用重载或切换服务器后，都能通过持久化的安全 Cookie 恢复登录。这个 Cookie 仅限 HTTPS，网页脚本无法读取。有效期为 400 天，使用时会自动续期，浏览器策略可能会缩短保存时间。退出或撤销本次登录会使凭据失效。清除网站数据或关闭无痕窗口也会导致无法自动恢复登录。修改密码会撤销其他设备的登录。普通登录仍在闲置十分钟后结束。
@@ -44,6 +45,8 @@ Cookie 设置提供「仅必要」「全部接受」和「自定义」。允许�
 在输入框中按 **⌘V**（Windows 或 Linux 用 **Ctrl+V**）粘贴图片，或直接从 macOS 访达拖入文件。可分次添加任意格式的非空文件，单个上限为 500 MB（500,000,000 字节），每条消息最多 64 个附件，其中图片最多 20 张。点附件右上角的 **×** 可单独移除。一次粘贴超过 5,000 个字符，或粘贴后将超出普通输入框的 30,000 字符限制时，文字会自动变成 TXT 附件。点 **放回输入框** 可展开编辑。发送时超过 30,000 个字符的正文会转回 TXT。
 
 模型每次可接收的附件副本合计最多 4 MiB。大图会按需缩小，长文本可能只发送开头。浏览器会尝试发送可读取的图片、UTF-8 文本、PDF、DOCX、XLSX 和 PPTX。其他文件或放不下的文档只提供文件名和大小。文档只在本条消息发给模型，后续如需核对请再次附加。长对话保留原有聊天记录，模型接收从用户消息开始的最近上下文，最多 60 条、正文合计最多 90,000 个字符。
+
+**上传视频**　选择浏览器能解码的视频（例如 H.264 编码的 MP4）。点击发送后，浏览器按时间顺序抽取最多 12 帧，附上时间点和浏览器在这些时刻能读到的字幕。照片优先，照片和视频画面合计最多 20 张，共用上述 4 MiB 限额。这些画面仅随本条消息发给模型，可能漏掉短暂变化。模型收不到音轨，分析对白时请同时附上 UTF-8 编码的 SRT、VTT 或文字稿。已登录用户可从文件库重新选取原视频，访客请保留本地原件。
 
 点击输入框或已发送消息里的图片即可预览。在 Mac 触控板上，图片以 100% 显示时，用双指左右滑动可切换图片。双指捏合放大后，向任意方向滑动双指都只会移动当前图片，到达边缘也不会切图。点击顶部的缩放百分比回到 100%，即可继续滑动切图。也可以用鼠标滚轮缩放，按住图片拖动查看细节。
 
@@ -73,15 +76,23 @@ Live 把问题交给 Astra 处理时会显示「正在思考…」。收到最�
 
 API 请求及实时会话信令的路径为 **浏览器 → 本站 Java 服务 → 所选服务商的官方 API**。服务端仅允许访问明确列出的目标，并禁止上游重定向。
 
-访客对话、限额内的附件副本和密钥会加密保存到共享 SQL 存储，关联当前服务器会话和浏览器标签页，以便刷新后恢复。大文件和模型无法读取的原件仅在当前页可用，刷新前请自行保留原件。Tomcat 仅复制不可变的随机访客标识。SQL 层协调并发更新、暂存、幂等结果和全局容量。连续十分钟无操作后访问权过期，关闭标签页不会立即清除加密记录和操作回执。仍有效的 大文件和模型无法读取的原件仅在当前页可用，刷新前请自行保留原件。Tomcat 会话可以显式续期并保留待处理操作。浏览器保存标签页标识和偏好。必要 Cookie 用于会话与登录。系统会迁移用户曾同意保存的本地历史。访客数据和账户数据保持独立，用户可主动导入。
+访客对话、限额内的附件副本和服务商密钥会加密保存在共享 SQL 存储中，关联当前服务器会话和浏览器标签页，刷新后可恢复。大文件和模型无法读取的原件仅在当前页面可用。刷新前请自行保留原件。
+
+Tomcat 仅复制不可变的随机访客标识。SQL 层协调并发更新、暂存、幂等结果和全局容量。连续十分钟无操作后，访客访问权过期。关闭标签页不会立即清除加密记录和操作回执。仍然有效的 Tomcat 会话可显式续期，保留待处理操作。
+
+浏览器保存标签页标识和偏好，必要 Cookie 用于会话与登录。系统会迁移用户曾同意保存的本地历史。访客数据与账户数据相互独立，用户可以主动导入。
 
 登录用户可保存对话和文件，服务商密钥存入加密保管库。服务器需使用私有数据库配置和保管库密钥才能读取。每个账户的文件库上限为 2 GB（2,000,000,000 字节），包括回收站和在途预留。上传原件的上限为每个 500 MB，超过 4 MiB 的原件按 2 MiB 分块上传和下载，并校验 SHA-256。聊天生成的下载文件上限为 4 MiB。历史图片预留另有 12 MiB 上限。页面按工作区接口返回的实际配额显示。
 
-模型、搜索、批处理和实时请求都有持久化的 UUID。对外发送前需要确认 CLAIMED 和 SENT 回执。SENT 或 UNKNOWN 状态须先查询，避免自动重复发送。结果在限额内加密保存，保留期间可由原用户恢复。浏览器会保留原 UUID，直到页面上的结果另行存入账户或访客工作区并收到确认。实时音频中断后不会重播。服务商仍可能重复计费。机主在本机保存恢复副本时，应同时保管服务商回执、数据库和加密配置。
+模型、搜索、批处理和实时请求都有持久化的 UUID。对外发送前，系统会确认 `CLAIMED` 和 `SENT` 回执。状态为 `SENT` 或 `UNKNOWN` 时，先查询[原请求](docs/request-status.zh-CN.md)。另发请求可能再次计费。
 
-源码查看器展示 33 个实际使用的 Java 和 JavaScript 文件及其 SHA-256 指纹。Maven 将原文件打包到 `WEB-INF/classes/call-source/`。`GET /api/source` 列出文件，`GET /api/source?file=server/ModelGateway.java` 读取允许访问的文件。接口无法读取任意服务器文件、环境变量或凭据。
+系统在限额内加密保存结果，原用户可在保留期内恢复。浏览器会保留原 UUID，直到收到账户或访客工作区已保存页面结果的确认。实时音频中断后不会重播。机主在服务器外保存恢复副本时，应同时保管服务商回执、数据库和加密配置。
+
+源码查看器展示 [`CallSources` 允许清单](src/main/java/com/murmwick/CallSources.java)中的 36 个 Java 和 JavaScript 文件及其 SHA-256 指纹。Maven 将源码打包到 `WEB-INF/classes/call-source/`。用 `GET /api/source` 查看清单，用 `GET /api/source?file=server/ModelGateway.java` 读取清单中的文件。接口无法读取任意服务器文件、环境变量或凭据。
 
 ## 构建和测试
+
+### 网页工作区
 
 在仓库根目录使用 JDK 17 或更高版本、Python 3、Maven 3.9 或更高版本和 Node.js 20 或更高版本。脚本也可使用本机的 PyCharm JBR 和仓库自带的 Maven。
 
@@ -91,11 +102,31 @@ API 请求及实时会话信令的路径为 **浏览器 → 本站 Java 服务 �
 
 脚本从[模型目录源文件](research/official-models.json)生成运行时目录，运行 JavaScript 和 Java 测试，构建 `target/murmwick.war`，再核对包内的浏览器脚本和内嵌源码。JavaScript 测试结果显示在终端，Java 测试报告保存在 `target/surefire-reports/`。
 
-单独运行 `python3 -B scripts/check-war.py` 可核验现有 WAR，也可传入其他 WAR 路径。桌面端的可移植测试可在 `desktop/` 下运行 `dotnet test Murmwick.Tests/Murmwick.Tests.csproj -c Release`。SDK 版本见 [`global.json`](desktop/global.json)，Windows 打包步骤见[桌面端说明](desktop/README.zh-CN.md)。
+### 切换模型厂商
 
-使用 Playwright 和支持 H.264 的 Chromium 运行 `node scripts/verify-live-video.cjs`，可通过 `CHROMIUM` 指定浏览器路径。测试使用模拟设备和本机对端。若浏览器禁用 UDP，可加 `--simulate-channel` 验证控件、SDP 和预览，此模式不验证对端收到视频帧。
+当前只启用 OpenAI。对于已经审核、兼容现有 Responses 和 Live 协议的厂商，在 [`research/official-models.json`](research/official-models.json) 中把 `activeProvider` 改为对应的 `integrations` 条目名。首次接入需在同一文件登记独立标识、官方 HTTPS 地址、文档链接、对话和语音模型。每个厂商使用独立密钥，切勿复用旧厂商标识指向新域名，也不要把密钥放入目录文件。
 
-运行 `node scripts/verify-chat-attachments.cjs` 验证粘贴、拖入、移除、长文本展开和大小限制。加上 `--full-size` 可在浏览器中校验并分块发送 500 MB 测试文件。测试使用模拟接口，不会调用收费模型。
+运行 `./scripts/build.sh` 重新生成目录和 WAR。构建会自动离线验证当前厂商和模拟厂商的路由及流式事件，也可单独运行 `python3 -B scripts/verify-provider-switch.py` 复查现有 WAR。网页需重新部署，桌面应用需使用同一份新目录重新构建。协议不同的厂商还需实现相应的适配器。
+
+运行 `python3 -B scripts/check-war.py` 可核验现有 WAR，也可传入其他 WAR 路径。
+
+### Windows 桌面端
+
+在 `desktop/` 下运行 `dotnet test Murmwick.Tests/Murmwick.Tests.csproj -c Release` 执行可移植测试。SDK 版本见 [`global.json`](desktop/global.json)，Windows 打包步骤见[桌面端说明](desktop/README.zh-CN.md)。
+
+### 浏览器检查
+
+在仓库根目录使用 Playwright 和 Chromium 运行下列脚本。需要指定浏览器时，将 `CHROMIUM` 设为可执行文件路径。下列检查使用合成对话和模拟响应。
+
+| 命令 | 本地检查内容 |
+| --- | --- |
+| `node scripts/verify-reply-recovery.cjs` | 生成期间刷新页面，查询原回执，检查是否重复发送 |
+| `node scripts/verify-cross-device.cjs` | 在模拟的移动端会话中查看已登录账户的对话进度 |
+| `node scripts/verify-reasoning-summary.cjs` | 验证推理摘要的显示、展开和收起 |
+
+使用支持 H.264 的 Chromium 运行 `node scripts/verify-live-video.cjs`。测试使用模拟设备和本机对端。若浏览器禁用 UDP，可加 `--simulate-channel` 验证控件、SDP 和预览，此模式不验证对端收到视频帧。
+
+运行 `node scripts/verify-chat-attachments.cjs` 验证粘贴、拖入、移除、长文本展开和大小限制。加上 `--video` 可在支持 H.264 录制和解码的浏览器中测试 11.3 MB MP4 的抽帧、字幕、取消发送及后续对话。加上 `--full-size` 可在浏览器中校验并分块发送 500 MB 测试文件。测试使用模拟接口，不会调用收费模型。
 
 ## 部署与事务
 
@@ -146,9 +177,9 @@ python3 -B scripts/check-release.py --candidate-sha256 "$CANDIDATE_SHA256"
 | `src/main/java/com/murmwick/` | Servlet、服务商协议、流式响应、媒体、批处理、实时语音、参数验证和源码访问 |
 | `src/main/webapp/` | 双语界面、样式和浏览器交互 |
 | `src/main/resources/` | 自动生成的目录和官方平台链接 |
-| `src/test/` | Java 和 JavaScript 回归测试 |
+| `src/test/` | Java 和 JavaScript 回归测试及[服务商测试样例](src/test/resources/README.md) |
 | `research/official-models.json` | 可复现的模型目录、逐模型设置和参考资料 |
-| `scripts/` | 目录生成、构建和部署 |
+| `scripts/` | 目录生成、构建和验证脚本 |
 | `deploy/` | Nginx 和证书续期配置 |
 | `docs/` | 当前目录、设置和验证说明 |
 | `.tools/` | Maven 发行包和第三方声明 |
@@ -157,11 +188,11 @@ python3 -B scripts/check-release.py --candidate-sha256 "$CANDIDATE_SHA256"
 
 仓库包括构建工具、最新 WAR 和中英文文档。临时构建产物、操作系统元数据、日志和私有环境配置不进入仓库。
 
-### 文件存储与恢复
+## 文件存储与恢复
 
 账户文件及其元数据保存在共享 MySQL 中。配额包含回收站和待处理预留。状态不明的操作在确认或完成核对之前保留原 ID 和预留。机主在本机备份时需同时保管数据、操作回执及必要的加密密钥。验证过的加密副本只能恢复到对应时间点。
 
-### 部署身份与浏览器来源
+## 部署身份与浏览器来源
 
 私有配置 `/var/lib/codex-validation/app-config/murmwick.properties` 接受 `server.id=1` 或 `server.id=2`。`public.origins` 可填写一至两个精确的 HTTP(S) 来源，以逗号分隔，末尾不加斜杠和路径。`GET api/server` 仅返回数字编号并禁止缓存。身份配置缺失或无效时返回 503。HTTP 操作与 WebSocket 握手共用同一份来源白名单。环境变量 `MURMWICK_SERVER_ID` 和 `MURMWICK_PUBLIC_ORIGINS` 可覆盖对应配置，原来的单一来源设置仍受支持。
 
@@ -172,3 +203,7 @@ python3 -B scripts/check-release.py --candidate-sha256 "$CANDIDATE_SHA256"
 [标识符复用规则](docs/identifier-reuse.zh-CN.md)列出了可安全复用的数字 ID、事务和代次要求，以及禁止回收的标识符。
 
 [GeoNames 城市索引及更新方法](docs/geonames.zh-CN.txt)
+
+## 发布与恢复
+
+固定使用 `murmwick.war` 和现有的 Windows 安装包名。Maven 使用 `current`，Windows 在构建时生成内部编号。发布时记录 Git 提交、UTC 时间和文件摘要。按时间在服务器外保留恢复副本，包括与安装包对应的源码。

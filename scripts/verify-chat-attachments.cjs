@@ -146,7 +146,114 @@ async function checkPhotoZoom(page,viewer,screenshot,name){
  assert.equal(await viewer.locator('.photo-count').textContent(),'3 / 20');
  assert.deepEqual(await viewport(),before);
 }
-async function check(browser,width){
+async function checkVideo(page,requests){
+ // Real H.264 decoding, with a free MP4 box to exercise the >4 MiB path.
+ // Three colours make a decoder stuck on the poster frame fail this test.
+ await page.evaluate(async()=>{
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+  canvas.width=640;canvas.height=360;
+  const stream=canvas.captureStream(20),parts=[];
+  const recorder=new MediaRecorder(stream,{mimeType:'video/mp4;codecs=avc1.42001E',videoKeyFrameIntervalDuration:400});
+  recorder.ondataavailable=e=>parts.push(e.data);
+  const end=new Promise(resolve=>recorder.onstop=resolve);
+  recorder.start();
+  for(const colour of ['red','lime','blue']){
+   for(let i=0;i<7;i++){
+    ctx.fillStyle=colour;ctx.fillRect(0,0,640,360);
+    ctx.fillStyle='white';ctx.fillText(String(i),20,40);
+    await new Promise(resolve=>setTimeout(resolve,100));
+   }
+  }
+  recorder.stop();await end;stream.getTracks().forEach(t=>t.stop());
+  const clip=new Blob(parts),padding=new Uint8Array(11_300_000-clip.size);
+  new DataView(padding.buffer).setUint32(0,padding.length);
+  padding.set(new TextEncoder().encode('free'),4);
+  window.clip=new File([clip,padding],'视频.MP4',{type:'video/mp4'});
+  StarAttachments.append([window.clip]);
+ });
+ const prompt=page.locator('#prompt');
+ await prompt.fill('讲的什么');
+ assert.match(await page.locator('.attachment-hint').textContent(),/without audio/);
+ assert.equal(requests.length,0);
+ // Stop while waiting for metadata. The original draft must survive and the
+ // temporary URL must be revoked, even though no request was dispatched.
+ const stopped=await page.evaluate(async()=>{
+  const create=URL.createObjectURL,revoke=URL.revokeObjectURL;
+  let url,released=false;
+  URL.createObjectURL=blob=>{url=create(blob);queueMicrotask(stopTextReply);return url;};
+  URL.revokeObjectURL=value=>{if(value===url)released=true;revoke(value);};
+  try{
+   $('chatForm').requestSubmit();
+   while(busy)await new Promise(resolve=>setTimeout(resolve,20));
+   return [released,$('inputFile').files[0]===clip,$('prompt').value];
+  }finally{URL.createObjectURL=create;URL.revokeObjectURL=revoke;}
+ });
+ assert.deepEqual(stopped,[true,true,'讲的什么']);
+ assert.equal(requests.length,0);
+ const send=async()=>{
+  const dispatched=page.waitForRequest(request=>request.url()===origin+'/api/run');
+  await page.locator('#send').click();await dispatched;
+  await page.waitForFunction(()=>!busy);
+  return requests.at(-1).messages.at(-1);
+ };
+ const turn=await send(),[info]=JSON.parse(turn.content.split('in selection order): ')[1]);
+ assert.equal(info.size,11_300_000);assert.equal(info.firstImage,1);assert.equal(info.audio,false);
+ assert.equal(info.timesSeconds.length,turn.images.length);
+ assert.ok(turn.images.length>=3&&turn.images.length<=12);
+ assert.ok(info.timesSeconds.every((t,i,a)=>t>0&&t<info.durationSeconds&&(!i||t>a[i-1])));
+ assert.ok(turn.images.every(url=>url.startsWith('data:image/jpeg;base64,')));
+ assert.ok(!turn.document&&!turn.documents&&!JSON.stringify(requests[0]).includes('data:video/'));
+ const colours=await page.evaluate(async images=>{
+  const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+  const indices=[];
+  for(const src of images){
+   const img=new Image();img.src=src;await img.decode();
+   ctx.drawImage(img,0,0);
+   const rgb=Array.from(ctx.getImageData(90,90,1,1).data).slice(0,3);
+   indices.push(rgb.indexOf(Math.max(...rgb)));
+  }
+  return [...new Set(indices)];
+ },turn.images);
+ assert.deepEqual(colours,[0,1,2]);
+ assert.equal(await page.locator('.message.user .sent-photo,.message.user .reply-warning').count(),0);
+ assert.equal(await page.locator('.message.user .chat-file strong').textContent(),'视频.MP4');
+ assert.equal(await page.evaluate(()=>current.messages[0].localFiles[0]===clip),true);
+ await prompt.fill('再简短些');await send();
+ assert.ok(requests.at(-1).messages.every(m=>!m.images&&!m.image&&!m.content.includes('timesSeconds')));
+ // Library originals have an opaque MIME type. Two same-name videos share
+ // the last three image slots, and a large subtitle file takes the rest.
+ const mixed=await page.evaluate(async()=>{
+  const video=new File([clip],clip.name,{type:'application/octet-stream'});
+  const photo=new File([await new Promise(r=>document.createElement('canvas').toBlob(r))],'still.png',{type:'image/png'});
+  const text=new File(['x'.repeat(4*1024*1024)],'dialogue.vtt');
+  const files=[video,...Array(17).fill(photo),text,video];
+  // Simulate a decoder exposing the first video's embedded text track.
+  const create=document.createElement;
+  document.createElement=function(name,...args){
+   const el=create.call(this,name,...args);
+   if(name==='video'){
+    document.createElement=create;
+    el.addEventListener('loadedmetadata',()=>{
+     const track=el.addTextTrack('subtitles','中文','zh');
+     track.addCue(new VTTCue(0,30,'这是字幕'));
+    },{once:true});
+   }
+   return el;
+  };
+  const copies=await StarAttachments.modelCopies(files);
+  const {frames,manifest}=StarAttachments.describe(files,copies,17);
+  const bytes=[...frames,...copies.filter(x=>typeof x==='string')].reduce((n,x)=>n+atob(x.split(',')[1]).length,0);
+  const [broken,valid]=await StarAttachments.modelCopies([new File(['bad'],'bad.mp4'),photo]);
+  return {counts:[copies[0].frames.length,copies.at(-1).frames.length],starts:[manifest[0].firstImage,manifest.at(-1).firstImage],
+   size:bytes,text:manifest[18].content,captions:manifest[0].frameCaptions,broken:broken.frames.length,valid:valid.startsWith('data:image/png')};
+ });
+ assert.deepEqual(mixed.counts,[2,1]);assert.deepEqual(mixed.starts,[18,20]);
+ assert.deepEqual(mixed.captions,['这是字幕','这是字幕']);
+ assert.ok(mixed.size<=4*1024*1024);assert.equal(mixed.text,'excerpt');
+ assert.equal(mixed.broken,0);assert.equal(mixed.valid,true);
+ console.log('Passed 11.3 MB MP4 sampling, stop, original, timeline, follow-up, library MIME, mixed budget and corrupt video.');
+}
+async function check(browser,width,video=false){
  const page=await browser.newPage({viewport:{width,height:850},permissions:['clipboard-read','clipboard-write']});
  const errors=[],requests=[];
  let reply,restoredHistory;
@@ -172,6 +279,9 @@ async function check(browser,width){
   await page.locator('#necessaryCookies').click();
   const prompt=page.locator('#prompt'),list=page.locator('.attachment-chip'),remove=page.locator('.remove-attachment');
   await page.locator('#attachChatFile').waitFor();
+  if(video){
+   reply();await checkVideo(page,requests);assert.deepEqual(errors,[]);return;
+  }
   await prompt.fill('left-right');
   const tiles=page.locator('.message.user .sent-photos .sent-photo'),viewer=page.locator('dialog.photo-viewer');
   const screenshot=async name=>{
@@ -555,5 +665,8 @@ async function check(browser,width){
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM});
- try{for(const width of [1280,390])await check(browser,width);}finally{await browser.close();}
+ try{
+  if(process.argv.includes('--video'))await check(browser,1280,true);
+  for(const width of [1280,390])await check(browser,width);
+ }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

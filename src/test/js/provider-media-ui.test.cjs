@@ -17,14 +17,17 @@ const owner = 'first@example.test';
 function id(number) {
   return String(number).padStart(8, '0') + '-2222-4222-8222-222222222222';
 }
+
 function reference(number) {
   return { type: 'image', mime: 'image/png', fileId: id(number) };
 }
+
 function deferred() {
   let resolve;
   const promise = new Promise(done => (resolve = done));
   return { promise, resolve };
 }
+
 function section(source, start, end) {
   const begin = source.indexOf(start),
     finish = end ? source.indexOf(end, begin) : -1;
@@ -32,6 +35,7 @@ function section(source, start, end) {
   assert.ok(!end || finish > begin);
   return source.slice(begin, end ? finish : undefined);
 }
+
 async function settle(predicate) {
   for (let tick = 0; tick < 100; tick++) {
     if (predicate()) return;
@@ -39,6 +43,7 @@ async function settle(predicate) {
   }
   throw Error('Expected local asynchronous boundary was not reached');
 }
+
 async function binary(body, data = new Uint8Array([1, 2, 3])) {
   return new Response(data, {
     headers: {
@@ -51,6 +56,7 @@ async function binary(body, data = new Uint8Array([1, 2, 3])) {
     },
   });
 }
+
 function fixture(options = {}) {
   const nodes = new Map(),
     events = new Map(),
@@ -73,6 +79,7 @@ function fixture(options = {}) {
       classList: { remove() {} },
     };
   }
+
   function $(name) {
     if (!nodes.has(name))
       nodes.set(name, {
@@ -1059,6 +1066,7 @@ function realConversationStorage(f) {
   );
   return actions;
 }
+
 test('real submission confirms one pre-dispatch save with no empty guest mutation or duplicate save', async () => {
   const f = fixture(),
     actions = realConversationStorage(f);
@@ -1086,6 +1094,7 @@ test('real submission confirms one pre-dispatch save with no empty guest mutatio
   assert.equal(f.chat.messages[1].incomplete, false);
   assert.equal(f.ctx.cloudFailed, false);
 });
+
 test('retry of an ABSENT original provider operation re-confirms history before any paid dispatch', async () => {
   const f = fixture();
   let confirms = 0,
@@ -1117,6 +1126,7 @@ test('retry of an ABSENT original provider operation re-confirms history before 
   assert.equal(confirms, 4);
   assert.equal(f.chat.messages.length, 2);
 });
+
 test('an original SENT or UNKNOWN provider operation is never dispatched by the retry event', async () => {
   for (const state of ['SENT', 'UNKNOWN']) {
     const f = fixture();
@@ -1218,6 +1228,7 @@ test('explicit image request uses the selected OpenAI key and durable image oper
   assert.equal(f.chat.messages[1].model, 'image-model');
   assert.equal(f.chat.messages[1].providerOperationId, operation);
 });
+
 test('image requests do not send another provider key or unsupported image attachments', async () => {
   for (const scenario of ['provider', 'attachment']) {
     const f = fixture();
@@ -1710,118 +1721,219 @@ test('a saved unanswered question marked absent can be restored without sending 
   assert.equal(f.ctx.canRestoreQuestion({ ...question, fileIds: [id(3)] }), false);
 });
 
-test('opposite framings get the same concise instructions without diagram examples or extra calls',async()=>{
-  const systems=[];
-  for(const direction of ['多','少']){
-    const f=fixture(), question='你是否认为自动化会创造比现在'+direction+'得多的收入机会？';
-    f.$('prompt').value=question;
-    f.$('inputFile').files=[];
-    f.ctx.readInputFiles=async()=>[];
-    f.ctx.StarProviderOperations.prepare=async(_,body)=>{
-      assert.equal(body.messages.at(-1).content,question);
-      assert.equal(body.parameters.verbosity,'low');
-      systems.push(body.system);
-      return {id:operation,fresh:true};
-    };
-    await f.submit();
-  }
-  assert.equal(systems.length,2);
-  assert.equal(systems[0],systems[1]);
-  assert.match(systems[0],/净变化方向和幅度/);
-  assert.doesNotMatch(systems[0],/star-explain|star-visual|"kind":"simulation"/);
-  assert.match(visuals.chatInstruction('你认为应该怎么画图？请给出流程图。'),/star-explain/);
-});
+test(
+  'opposite framings get the same concise instructions without diagram examples or extra calls', async () => {
+    const systems = [];
+    for (const direction of ['多', '少']) {
+      const f = fixture(), question = '你是否认为自动化会创造比现在' + direction + '得多的收入机会？';
+      f.$('prompt').value = question;
+      f.$('inputFile').files = [];
+      f.ctx.readInputFiles = async () => [];
+      f.ctx.StarProviderOperations.prepare = async (_, body) => {
+        assert.equal(body.messages.at(-1).content, question);
+        assert.equal(body.parameters.verbosity, 'low');
+        systems.push(body.system);
+        return {id: operation, fresh: true};
+      };
+      await f.submit();
+    }
+    assert.equal(systems.length, 2);
+    assert.equal(systems[0], systems[1]);
+    assert.match(systems[0], /净变化方向和幅度/);
+    assert.doesNotMatch(systems[0], /star-explain|star-visual|"kind":"simulation"/);
+    assert.match(visuals.chatInstruction('你认为应该怎么画图？请给出流程图。'), /star-explain/);
+  });
 
-test('a brief challenge keeps the actual question and reasoning level without a token cap',async()=>{
-  const f=fixture(),question='那难道另外两家就不需要自己负责吗？';
-  f.$('effort').value='high';
-  f.$('prompt').value=question;
-  f.$('inputFile').files=[];
-  f.ctx.readInputFiles=async()=>[];
-  let sent,dispatches=0;
-  const dispatch=f.ctx.StarProviderOperations.requestPrepared;
-  f.ctx.StarProviderOperations.requestPrepared=async(...args)=>{dispatches++;return dispatch(...args);};
-  f.ctx.StarProviderOperations.prepare=async(_,body)=>{sent=body;return {id:operation,fresh:true};};
+test('a brief challenge keeps the actual question and reasoning level without a token cap', async () => {
+  const f = fixture(), question = '那难道另外两家就不需要自己负责吗？';
+  f.$('effort').value = 'high';
+  f.$('prompt').value = question;
+  f.$('inputFile').files = [];
+  f.ctx.readInputFiles = async () => [];
+  let sent, dispatches = 0;
+  const dispatch = f.ctx.StarProviderOperations.requestPrepared;
+  f.ctx.StarProviderOperations.requestPrepared = async (...args) => {
+    dispatches++;
+    return dispatch(...args);
+  };
+  f.ctx.StarProviderOperations.prepare = async (_, body) => {
+    sent = body;
+    return {id: operation, fresh: true};
+  };
   await f.submit();
-  assert.equal(sent.effort,'high');
-  assert.equal(sent.messages.at(-1).content,question);
-  assert.deepEqual(Object.keys(sent.parameters),['verbosity']);
-  assert.equal(sent.parameters.verbosity,'low');
-  assert.match(sent.system,/先直接回答/);
-  assert.match(sent.system,/逐一查证涉及的各方/);
-  assert.match(sent.system,/不代替合同/);
-  assert.doesNotMatch(sent.system,/star-explain|star-visual/);
-  assert.equal(dispatches,1);
+  assert.equal(sent.effort, 'high');
+  assert.equal(sent.messages.at(-1).content, question);
+  assert.deepEqual(Object.keys(sent.parameters), ['verbosity']);
+  assert.equal(sent.parameters.verbosity, 'low');
+  assert.match(sent.system, /先直接回答/);
+  assert.match(sent.system, /逐一查证涉及的各方/);
+  assert.match(sent.system, /不代替合同/);
+  assert.doesNotMatch(sent.system, /star-explain|star-visual/);
+  assert.equal(dispatches, 1);
 });
 
-test('short independent lookups allow thorough verification and explicit requests take precedence',()=>{
-  for(const q of ['请仔细查一下这家企业的合同条款','请逐条核实这份报告','既然是当地法人，那肯定要用当地法律吗','为什么会更便宜呢','Is that really required?','Please verify the current policy']){
-    assert.ok(visuals.briefQuestion(q),q);
-    assert.doesNotMatch(visuals.chatInstruction(q),/star-explain/);
+test('short independent lookups allow thorough verification and explicit requests take precedence', () => {
+  for (const q
+         of ['请仔细查一下这家企业的合同条款', '请逐条核实这份报告', '既然是当地法人，那肯定要用当地法律吗',
+           '为什么会更便宜呢', 'Is that really required?', 'Please verify the current policy']) {
+    assert.ok(visuals.briefQuestion(q), q);
+    assert.doesNotMatch(visuals.chatInstruction(q), /star-explain/);
   }
-  for(const q of ['你认为应该怎么画图？','你是否同意？请详细论证','请逐条核实这份报告并逐项说明','能给我完整代码吗？','Why? Show a labelled diagram.','Do you agree? Explain in detail.','你是如何做到可视化的','a'.repeat(401)+'?']){
-    assert.equal(visuals.briefQuestion(q),false,q);
-  }
-});
-
-test('brevity is local to user turns, survives a topic change and yields to explicit depth',()=>{
- const ask=content=>({role:'user',content});
- for(const x of ['回答短一些','太长了，讲重点','短一点','能不能回答简短一点？','以后都短一些','Keep it brief']){
-   const history=[ask(x),{role:'assistant',content:'请详细介绍'}];
-   assert.equal(visuals.shortInChat('再算月费',history),true,x);
-   assert.equal(visuals.briefQuestion('再算月费',history),true,x);
-   assert.equal(visuals.shortInChat('这次详细解释一下',history),false);
-   assert.equal(visuals.shortInChat('再算年费',[...history,ask('这次展开讲')]),true);
-   assert.equal(visuals.shortInChat('再算年费',[...history,ask('以后详细一点')]),false);
- }
- for(const x of ['这次回答短一些','短视频','他让我回答短一些','请翻译“回答短一些”'])
-   assert.equal(visuals.shortInChat('接着说',[ask(x)]),false,x);
-});
-
-test('research scope and requested answer length are independent',()=>{
-  const short=['帮我详细查一下这家公司，核实服务条款，给出关键出处','请仔细核实这个方案的报价，查完整份文件再答','请检索这篇论文，结论可信吗？','请仔细查一下这张截图里的企业，别展开','Thoroughly verify the claim in this report and give primary sources.', '请核实'+ '多项资料'.repeat(112)];
-  for(const q of short){
-    assert.equal(visuals.briefQuestion(q),true,q);
-    assert.doesNotMatch(visuals.chatInstruction(q),/star-explain|Expand when complexity/);
-  }
-  for(const q of ['这次展开说明，附出处','请逐条列出核实结果','仔细查一下再写一份完整报告','查官网后制作对比表格','Verify this and provide a detailed report','查证后详细解释原因']){
-    assert.equal(visuals.briefQuestion(q,[{role:'user',content:'回答短一些'}]),false,q);
+  for (const q of ['你认为应该怎么画图？', '你是否同意？请详细论证', '请逐条核实这份报告并逐项说明',
+         '能给我完整代码吗？', 'Why? Show a labelled diagram.', 'Do you agree? Explain in detail.',
+         '你是如何做到可视化的', 'a'.repeat(401) + '?']) {
+    assert.equal(visuals.briefQuestion(q), false, q);
   }
 });
 
-test('a request to expand just this check does not turn the next lookup into a report',()=>{
-  const first='请仔细核实这家公司的登记、合同和服务条款';
-  const detail='请详细展开，分别说清三者并逐项给出处';
-  const history=[{role:'user',content:first},{role:'assistant',content:'有一项未核实。'}];
-  assert.match(visuals.chatInstruction(detail,history),/每项用一个短段/);
-  history.push({role:'user',content:detail});
-  assert.match(visuals.chatInstruction(first,history),/最多三句/);
-  assert.ok(visuals.briefQuestion('仔细查一查这份报告，给关键出处',history));
-});
-
-test('deferring details keeps research brief and a pricing question checks its premise',()=>{
-  for(const q of ['核实交易条款，先给结论和关键出处，我要求详细再展开。','查证后给关键出处，等我说详细再展开','Verify this carefully. Only expand if I ask.']){
-    assert.ok(visuals.briefQuestion(q),q);
-    assert.match(visuals.chatInstruction(q),/最多三句|three sentences/);
+test('brevity is local to user turns, survives a topic change and yields to explicit depth', () => {
+  const ask = content => ({role: 'user', content});
+  for (const x of ['回答短一些', '太长了，讲重点', '短一点', '能不能回答简短一点？', '以后都短一些',
+         'Keep it brief']) {
+    const history = [ask(x), {role: 'assistant', content: '请详细介绍'}];
+    assert.equal(visuals.shortInChat('再算月费', history), true, x);
+    assert.equal(visuals.briefQuestion('再算月费', history), true, x);
+    assert.equal(visuals.shortInChat('这次详细解释一下', history), false);
+    assert.equal(visuals.shortInChat('再算年费', [...history, ask('这次展开讲')]), true);
+    assert.equal(visuals.shortInChat('再算年费', [...history, ask('以后详细一点')]), false);
   }
-  assert.equal(visuals.briefQuestion('请详细解释第二项，其他出处等我问再展开'),false);
-  assert.match(visuals.chatInstruction('为什么跟其他家相比便宜呢'),/计费周期和续费条件/);
-  assert.match(visuals.chatInstruction('Why is this cheaper?'),/Do not rank unmatched offers/);
-  assert.doesNotMatch(visuals.chatInstruction('请查一下贵公司在哪里注册'),/计费周期/);
+  for (const x of ['这次回答短一些', '短视频', '他让我回答短一些', '请翻译“回答短一些”'])
+    assert.equal(visuals.shortInChat('接着说', [ask(x)]), false, x);
 });
 
-test('point by point evidence uses concise prose but keeps the detailed instructions',async()=>{
-  const f=fixture(),q='请详细展开，分别说明三者的区别，逐项给权威出处和还缺的证据。';
-  f.$('prompt').value=q;
-  f.$('inputFile').files=[];
-  f.ctx.readInputFiles=async()=>[];
+test('research scope and requested answer length are independent', () => {
+  const short = [
+    '帮我详细查一下这家公司，核实服务条款，给出关键出处', '请仔细核实这个方案的报价，查完整份文件再答',
+    '请检索这篇论文，结论可信吗？', '请仔细查一下这张截图里的企业，别展开',
+    'Thoroughly verify the claim in this report and give primary sources.',
+    '请核实' +
+      '多项资料'.repeat(112)
+  ];
+  for (const q of short) {
+    assert.equal(visuals.briefQuestion(q), true, q);
+    assert.doesNotMatch(visuals.chatInstruction(q), /star-explain|Expand when complexity/);
+  }
+  for (const q of ['这次展开说明，附出处', '请逐条列出核实结果', '仔细查一下再写一份完整报告',
+         '查官网后制作对比表格', 'Verify this and provide a detailed report', '查证后详细解释原因']) {
+    assert.equal(visuals.briefQuestion(q, [{role: 'user', content: '回答短一些'}]), false, q);
+  }
+});
+
+test('a request to expand just this check does not turn the next lookup into a report', () => {
+  const first = '请仔细核实这家公司的登记、合同和服务条款';
+  const detail = '请详细展开，分别说清三者并逐项给出处';
+  const history = [{role: 'user', content: first}, {role: 'assistant', content: '有一项未核实。'}];
+  assert.match(visuals.chatInstruction(detail, history), /每项用一个短段/);
+  history.push({role: 'user', content: detail});
+  assert.match(visuals.chatInstruction(first, history), /最多三句/);
+  assert.ok(visuals.briefQuestion('仔细查一查这份报告，给关键出处', history));
+});
+
+test('deferring details keeps research brief and a pricing question checks its premise', () => {
+  for (const q of ['核实交易条款，先给结论和关键出处，我要求详细再展开。',
+         '查证后给关键出处，等我说详细再展开', 'Verify this carefully. Only expand if I ask.']) {
+    assert.ok(visuals.briefQuestion(q), q);
+    assert.match(visuals.chatInstruction(q), /最多三句|three sentences/);
+  }
+  assert.equal(visuals.briefQuestion('请详细解释第二项，其他出处等我问再展开'), false);
+  assert.match(visuals.chatInstruction('为什么跟其他家相比便宜呢'), /计费周期和续费条件/);
+  assert.match(visuals.chatInstruction('Why is this cheaper?'), /Do not rank unmatched offers/);
+  assert.doesNotMatch(visuals.chatInstruction('请查一下贵公司在哪里注册'), /计费周期/);
+});
+
+test('point by point evidence uses concise prose but keeps the detailed instructions', async () => {
+  const f = fixture(), q = '请详细展开，分别说明三者的区别，逐项给权威出处和还缺的证据。';
+  f.$('prompt').value = q;
+  f.$('inputFile').files = [];
+  f.ctx.readInputFiles = async () => [];
   let sent;
-  f.ctx.StarProviderOperations.prepare=async(_,body)=>{sent=body;return {id:operation,fresh:true};};
+  f.ctx.StarProviderOperations.prepare = async (_, body) => {
+    sent = body;
+    return {id: operation, fresh: true};
+  };
   await f.submit();
-  assert.equal(sent.parameters.verbosity,'low');
-  assert.match(sent.system,/每项用一个短段/);
-  assert.doesNotMatch(sent.system,/最多三句/);
-  for(const suffix of ['整理成报告','写成 3000 字','请用表格','并附完整代码']){
-    assert.equal(visuals.focusedExplanation(q+suffix),false);
+  assert.equal(sent.parameters.verbosity, 'low');
+  assert.match(sent.system, /每项用一个短段/);
+  assert.doesNotMatch(sent.system, /最多三句/);
+  for (const suffix of ['整理成报告', '写成 3000 字', '请用表格', '并附完整代码']) {
+    assert.equal(visuals.focusedExplanation(q + suffix), false);
   }
+});
+
+test('reopening a chat polls past five minutes and restores the saved answer without dispatch', async () => {
+  const f = fixture(), timers = [];
+  const reply = {
+    role: 'assistant',
+    content: '',
+    incomplete: true,
+    providerOperationId: operation,
+    providerOwnerTab: 'a'.repeat(32)
+  };
+  f.chat.messages.push({role: 'user', content: 'Question'}, reply);
+  let time = 0, reads = 0, sent = 0;
+  f.ctx.performance.now = () => time;
+  f.ctx.setTimeout = (fn, delay) => timers.push(() => {
+    time += delay;
+    return fn();
+  });
+  f.ctx.StarProviderOperations.requestPrepared = () => sent++;
+  f.ctx.StarProviderOperations.querySaved = async (id, tab) => {
+    assert.equal(tab, reply.providerOwnerTab);
+    if (++reads === 1) return {operationId: id, operationState: 'CLAIMED'};
+    if (reads === 12) throw Error('temporary read failure');
+    return time < 305000
+      ? {operationId: id, operationState: 'SENT'}
+      : {operationId: id, operationState: 'COMPLETED', httpStatus: 200, result: {text: 'Recovered'}};
+  };
+  f.ctx.activateChat(f.chat);
+  await settle(() => timers.length);
+  assert.equal(reply.recoveryState, 'CLAIMED');
+  for (let i = 0; i < 50 && timers.length; i++)
+    await timers.shift()();
+  assert.equal(reply.content, 'Recovered');
+  assert.equal(reply.incomplete, false);
+  assert.equal(sent, 0);
+  assert.equal(timers.length, 0);
+});
+
+test('unconfirmed guest reply can be set aside without losing text or repeating a charge', async () => {
+  const f = fixture(), timers = [];
+  f.ctx.accountEmail = '';
+  const reply = {role: 'assistant', content: 'partial', incomplete: true, providerOperationId: operation};
+  f.chat.messages.push(reply);
+  let reads = 0, archived = false;
+  f.ctx.setTimeout = fn => timers.push(fn);
+  f.ctx.StarProviderOperations.query = async id => {
+    reads++;
+    return {operationId: id, operationState: 'UNKNOWN'};
+  };
+  f.ctx.StarProviderOperations.records = () => [{id: operation, kind: 'run', archived}];
+  f.ctx.StarProviderOperations.separate = id => {
+    assert.equal(id, operation);
+    archived = true;
+  };
+  f.ctx.activateChat(f.chat);
+  await settle(() => timers.length);
+  assert.match(reply.recoveryNotice, /再次计费/);
+  f.ctx.allowNewRequest(f.chat, reply);
+  await timers.shift()();
+  delete reply.recoveryState;
+  f.ctx.activateChat(f.chat);
+  assert.equal(reply.recoveryState, 'SEPARATE');
+  assert.equal(reply.content, 'partial');
+  assert.equal(reads, 1);
+  assert.equal(archived, true);
+});
+
+test('a late status response cannot update another workspace', async () => {
+  const f = fixture(), result = deferred();
+  const reply = {role: 'assistant', content: '', incomplete: true, providerOperationId: operation};
+  f.chat.messages.push(reply);
+  f.ctx.StarProviderOperations.query = () => result.promise;
+  const lookup = f.ctx.checkSavedProviderReply(f.chat, reply);
+  f.ctx.accountIdentityRevision++;
+  result.resolve({operationId: operation, operationState: 'COMPLETED', result: {text: 'stale'}});
+  await lookup;
+  assert.equal(reply.content, '');
+  assert.equal(reply.recoveryState, undefined);
 });

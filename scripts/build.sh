@@ -23,3 +23,4 @@ else
   exit 1
 fi
 python3 -B scripts/check-war.py
+MURMWICK_NODE="$MURMWICK_NODE" PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH" python3 -B scripts/verify-provider-switch.py

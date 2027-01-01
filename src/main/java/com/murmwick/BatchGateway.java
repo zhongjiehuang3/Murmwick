@@ -11,12 +11,12 @@ final class BatchGateway {
     BatchGateway(){this(MediaGateway::https);}
     BatchGateway(MediaGateway.Transport transport){this.transport=transport;}
     ObjectNode run(JsonNode r)throws IOException{
-        if(!r.path("provider").asText().equals("openai"))throw bad("批处理仅支持 OpenAI 官方 API。");
+        if(!Catalog.isOpen(r.path("provider").asText()))throw bad("批处理仅支持 OpenAI 官方 API。");
         String key=r.path("apiKey").asText().trim();if(!key.matches("[\\x21-\\x7e]{1,4096}"))throw bad("请填写 OpenAI API Key。");
         String action=r.path("action").asText("submit");ObjectNode result=ModelGateway.JSON.createObjectNode();
         JsonNode value;
         if(action.equals("submit")){
-            JsonNode m=Catalog.find("openai",r.path("model").asText());if(!m.path("batch").asBoolean())throw bad("请选择官方批处理接入项。");
+            JsonNode m=Catalog.find(Catalog.OPEN_PROVIDER,r.path("model").asText());if(!m.path("batch").asBoolean())throw bad("请选择官方批处理接入项。");
             String id=m.path("apiModel").asText();JsonNode inputs=r.path("inputs");
             if(!inputs.isArray()||inputs.size()<1||inputs.size()>100)throw bad("每批需要 1–100 条任务。");
             boolean embeddings=Catalog.contains(m.path("categories"),"embeddings");String endpoint=embeddings?"/v1/embeddings":"/v1/chat/completions";

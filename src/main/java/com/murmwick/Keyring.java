@@ -51,7 +51,7 @@ final class Keyring {
  static String decrypt(long user,String provider,String id,byte[] nonce,byte[] ciphertext,byte[] vault)throws GeneralSecurityException{return new String(AccountServlet.crypt(false,ciphertext,vault,nonce,user+":"+provider+":"+id),StandardCharsets.UTF_8);}
  static void migrate(Connection c,byte[] vault,long user)throws Exception{
   lock(c,user);
-  // Only consume the OpenAI row. An unrelated legacy record must never be
+  // Only consume the active provider row. An unrelated legacy record must never be
   // decrypted, selected or deleted by a login or an operator migration.
   String provider=Catalog.OPEN_PROVIDER;
   try(PreparedStatement q=c.prepareStatement("SELECT provider,nonce,ciphertext FROM provider_keys WHERE user_id=? AND provider=? FOR UPDATE")){

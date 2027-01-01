@@ -1,3 +1,4 @@
+const createVoiceContext = require("./voice-context.cjs");
 const { test } = require('node:test'),
   path = require('node:path'),
   { webcrypto: crypto } = require('node:crypto');
@@ -5,7 +6,7 @@ const fs = require('node:fs'),
   vm = require('node:vm'),
   assert = require('node:assert/strict');
 const { create } = require('../../main/webapp/provider-operations.js');
-const catalog = require('../../main/resources/catalog.json');
+const catalog = require('../resources/catalog.json');
 const src = name => fs.readFileSync(path.join(__dirname, '../../main/webapp/' + name + '.js'), 'utf8');
 const calls = [],
   mem = new Map(),
@@ -67,7 +68,7 @@ const base = {
 };
 test('rejected API keys cannot block checking a replacement or replay a prior result', async () => {
   const experience = src('experience');
-  const ctx = vm.createContext({ ...base });
+  const ctx = createVoiceContext({ ...base });
   vm.runInContext(experience.slice(0, experience.indexOf("window.addEventListener('beforeunload'")), ctx);
   const states = [];
   for (const v of ['sample-A', 'sample-B']) {
@@ -96,7 +97,7 @@ test('composer can query an unconfirmed session and explicitly reconnect to Live
     voice: 'quartz',
   });
   api.markUnknown(pending.id);
-  const ctx = vm.createContext({ ...base, chatModeId: 'medium', TextEncoder, TextDecoder });
+  const ctx = createVoiceContext({ ...base, chatModeId: 'medium', TextEncoder, TextDecoder });
   vm.runInContext(
     app.slice(app.indexOf('function configuredModel()'), app.indexOf('function validatedProviderContext(')),
     ctx
@@ -122,7 +123,7 @@ test('composer can query an unconfirmed session and explicitly reconnect to Live
 });
 test('voice history keeps only completed plain text and respects the UTF-8 limit', () => {
   const advanced = src('advanced'),
-    ctx = vm.createContext({ TextEncoder, TextDecoder });
+    ctx = createVoiceContext({ TextEncoder, TextDecoder });
   vm.runInContext(
     advanced.slice(
       advanced.indexOf('function liveHistory('),
@@ -163,7 +164,7 @@ for (const composer of [false, true])
       fetch: mockFetch,
       tab: () => 'd'.repeat(32),
     });
-    const ctx = vm.createContext({
+    const ctx = createVoiceContext({
       ...base,
       chatModeId: 'medium',
       TextEncoder,
@@ -208,7 +209,7 @@ for (const composer of [false, true])
 
 test('a long illustrated answer retains the user question, conclusion and caveat within the voice budget',()=>{
   const advanced=src('advanced');
-  const ctx=vm.createContext({TextEncoder,TextDecoder,StarRealtimeSearch:require('../../main/webapp/realtime-search-ui.js')});
+  const ctx=createVoiceContext({TextEncoder,TextDecoder,StarRealtimeSearch:require('../../main/webapp/realtime-search-ui.js')});
   vm.runInContext(advanced.slice(advanced.indexOf('function liveHistory('),advanced.indexOf('function currentLiveHistory')),ctx);
   const drawing=['```star-explain',JSON.stringify({title:'原理',items:['坐标'.repeat(1200)]}),'```'].join('\n');
   const history=ctx.liveHistory([{role:'user',content:'这里指的是哪家公司？'},

@@ -5,10 +5,16 @@ const test = require('node:test'),
   vm = require('node:vm');
 const web = path.join(__dirname, '../../main/webapp'),
   source = fs.readFileSync(path.join(web, 'app.js'), 'utf8');
-test('only Live and Astra are offered and creation controls are gone', () => {
+test('only the configured chat and voice models are offered and creation controls are gone', () => {
   const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
   const catalog = JSON.parse(fs.readFileSync(path.join(web, '../resources/catalog.json'), 'utf8'));
-  assert.deepEqual(catalog.models.map(m => m.id).sort(), ['gpt-6.3-astra', 'gpt-live-1.2']);
+  const config = require('../../../research/official-models.json');
+  const models = config.integrations[config.activeProvider].models;
+  assert.deepEqual(catalog.providers.map(p => p.id), [config.activeProvider]);
+  assert.deepEqual(catalog.models.map(m => m.id), models.map(m => m.id));
+  assert.equal(models.length, 2);
+  assert.ok(catalog.models[0].categories.includes('chat'));
+  assert.deepEqual(catalog.models[1].categories, ['realtime']);
   assert.deepEqual(Object.keys(catalog.chatModes), ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.doesNotMatch(
     html,

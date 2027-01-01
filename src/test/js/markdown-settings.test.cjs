@@ -39,11 +39,11 @@ test('the composer contains the reasoning picker and no advanced parameter contr
   assert.doesNotMatch(html, /id="modelSettings"|id="parameterDialog"|src="parameters\.js/);
 });
 
-test('saved effort survives voice use and obsolete choices fall back to Astra', () => {
+test('saved effort survives voice use and obsolete choices fall back to the active chat model', () => {
   const source = fs.readFileSync(path.join(web, 'app.js'), 'utf8');
   const catalog = JSON.parse(fs.readFileSync(path.join(web, '../resources/catalog.json'), 'utf8'));
   const controls = {
-    provider: { value: 'openai' },
+    provider: { value: catalog.providers[0].id },
     model: {},
     apiKey: {},
     task: {},
@@ -79,7 +79,7 @@ test('saved effort survives voice use and obsolete choices fall back to Astra', 
       ctx
     );
   ctx.selectProvider('retired-model');
-  assert.equal(controls.model.value, 'gpt-6.3-astra');
+  assert.equal(controls.model.value, catalog.models[0].id);
   assert.equal(controls.task.value, 'chat');
   assert.equal(controls.effort.value, 'medium');
   assert.deepEqual(
@@ -87,8 +87,8 @@ test('saved effort survives voice use and obsolete choices fall back to Astra', 
     ['low', 'medium', 'high', 'xhigh', 'max']
   );
   ctx.chatModeId = 'xhigh';
-  ctx.selectProvider('gpt-live-1.2');
+  ctx.selectProvider(catalog.models[1].id);
   assert.equal(controls.task.value, 'realtime');
-  ctx.selectProvider('gpt-6.3-astra');
+  ctx.selectProvider(catalog.models[0].id);
   assert.equal(controls.effort.value, 'xhigh');
 });

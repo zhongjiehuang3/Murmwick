@@ -18,9 +18,17 @@ public sealed class VoiceProtocolTests
             Assert.Equal(live ? "session.start" : "session.update", config.GetProperty("type").GetString());
             var session = config.GetProperty("session");
             var audio = session.GetProperty("audio");
-            if (live) Assert.Equal(model.Id, session.GetProperty("model").GetString());
-            else Assert.Equal("server_vad", audio.GetProperty("input").GetProperty("turn_detection").GetProperty("type").GetString());
-            Assert.Equal(24000, (live ? audio : audio.GetProperty("input")).GetProperty("format").GetProperty("rate").GetInt32());
+            if (live)
+                Assert.Equal(model.Id, session.GetProperty("model").GetString());
+            else
+                Assert.Equal("server_vad", audio.GetProperty("input")
+                    .GetProperty("turn_detection")
+                    .GetProperty("type")
+                    .GetString());
+            Assert.Equal(24000, (live ? audio : audio.GetProperty("input"))
+                .GetProperty("format")
+                .GetProperty("rate")
+                .GetInt32());
         }
     }
 

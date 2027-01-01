@@ -35,6 +35,10 @@ public final class DesktopConnectionServlet extends HttpServlet {
             JsonNode grant = chats ? DesktopScope.decode(config,authorization.substring(7),Instant.now(),DesktopChats.PURPOSE,DesktopChats.LIFETIME) : memory ? DesktopMemory.decode(config, authorization, Instant.now())
                     : DesktopConnection.decode(config, input.path("code").asText(), input.path("verifier").asText(), Instant.now());
             if (grant == null) { error(response, 401, "CONNECTION_EXPIRED"); return; }
+            // Older clients only know the original OpenAI credential slot.
+            if (!memory && !Catalog.isOpen(input.path("providerId").asText("openai"))) {
+                error(response, 409, "PROVIDER_CHANGED"); return;
+            }
             var storage = FileStorage.get();
             storage.ensureReady();
             AtomicDatabase.Work<ObjectNode> work = conn -> {

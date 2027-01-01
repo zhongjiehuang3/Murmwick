@@ -26,8 +26,8 @@ final class DesktopConnection {
 
     static String chatModel(String requested) {
         if (validModel(requested)) return requested;
-        String preferred = Catalog.DATA.path("featured").path("preferredDefault").path("openai").path("general").asText();
-        if (preferred.startsWith("openai|")) preferred = preferred.substring(7);
+        String preferred = Catalog.DATA.path("featured").path("preferredDefault").path(Catalog.OPEN_PROVIDER).path("general").asText();
+        if (preferred.startsWith(Catalog.OPEN_PROVIDER + "|")) preferred = preferred.substring(Catalog.OPEN_PROVIDER.length()+1);
         if (validModel(preferred)) return preferred;
         throw new IllegalStateException("The desktop chat model is not configured.");
     }
@@ -89,6 +89,7 @@ final class DesktopConnection {
         if (AccountServlet.idleEnabled(config) && AccountIdleSessions.remaining(db, grant.path("idle").asText(), user, generation) <= 0)
             return null;
         ObjectNode profile = ModelGateway.JSON.createObjectNode().put("email", email).put("model", chatModel(grant.path("model").asText()));
+        profile.put("providerId", Catalog.OPEN_PROVIDER);
         profile.put("memoryOwner", generation).put("memoryToken", DesktopMemory.issue(config, user, generation, grant.path("password").asText(), Instant.now()));
         if (grant.path("chats").asBoolean(false)) profile.put("chatToken", DesktopScope.issue(config,user,generation,grant.path("password").asText(),Instant.now(),DesktopChats.PURPOSE,DesktopChats.LIFETIME));
         if (displayName != null && !displayName.isBlank()) profile.put("displayName", displayName.strip());

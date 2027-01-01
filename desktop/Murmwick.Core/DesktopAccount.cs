@@ -9,6 +9,8 @@ namespace Murmwick.Core;
 
 public sealed class DesktopAccountProfile
 {
+    // Profiles predating provider binding belong only to the original provider.
+    public string ProviderId { get; init; } = "openai";
     public string Email { get; init; } = "";
     public string? DisplayName { get; init; }
     public string? DesktopDisplayName { get; init; }
@@ -29,6 +31,7 @@ public sealed class DesktopAccountProfile
 
     public DesktopAccountProfile WithDesktopName(string? name) => new()
     {
+        ProviderId = ProviderId,
         Email = Email,
         Model = Model,
         ApiKey = ApiKey,
@@ -47,9 +50,14 @@ public sealed class DesktopAccountProfile
         Email.Equals(next.Email, StringComparison.OrdinalIgnoreCase) &&
         (MemoryOwner is null || string.Equals(MemoryOwner, next.MemoryOwner, StringComparison.OrdinalIgnoreCase));
 
-    public bool IsValid() => Email is { Length: > 0 and <= 254 } && !Email.Any(char.IsControl) &&
-        Model is { Length: > 0 and <= 160 } && Model.All(c => char.IsAsciiLetterOrDigit(c) || "_.:-".Contains(c)) &&
-        (ApiKey is null || ApiKey is { Length: > 0 and <= 4096 } && ApiKey.All(c => c is >= '!' and <= '~'));
+    public bool IsValid() =>
+        ProviderId == ModelCatalog.ProviderId &&
+        Email is { Length: > 0 and <= 254 } &&
+        !Email.Any(char.IsControl) &&
+        Model is { Length: > 0 and <= 160 } &&
+        Model.All(c => char.IsAsciiLetterOrDigit(c) || "_.:-".Contains(c)) &&
+        (ApiKey is null ||
+            ApiKey is { Length: > 0 and <= 4096 } && ApiKey.All(c => c is >= '!' and <= '~'));
 }
 
 public sealed class DesktopAccountClient
@@ -79,7 +87,7 @@ public sealed class DesktopAccountClient
             };
             using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Website, "api/desktop-connection"))
             {
-                Content = JsonContent.Create(new { code, verifier })
+                Content = JsonContent.Create(new { code, verifier, providerId = ModelCatalog.ProviderId })
             };
             request.Headers.Add("X-Murmwick-Client", "desktop");
             using var response = await client.SendAsync(request, deadline.Token).ConfigureAwait(false);
@@ -139,8 +147,10 @@ public sealed class DesktopAccountClient
     {
         string[] lines = headers.Split("\r\n", StringSplitOptions.None);
         string[] request = lines[0].Split(' ');
-        if (request.Length != 3 || request[0] != "GET" || !request[1].StartsWith(CallbackPath + "?", StringComparison.Ordinal) ||
-            !lines.Skip(1).Any(line => line.Equals($"Host: 127.0.0.1:{port}", StringComparison.OrdinalIgnoreCase))) return null;
+        if (request.Length != 3 || request[0] != "GET" ||
+            !request[1].StartsWith(CallbackPath + "?", StringComparison.Ordinal) ||
+            !lines.Skip(1).Any(line => line.Equals($"Host: 127.0.0.1:{port}", StringComparison.OrdinalIgnoreCase)))
+            return null;
         string? receivedState = null, code = null, error = null;
         foreach (string field in request[1][(CallbackPath.Length + 1)..].Split('&'))
         {
@@ -148,10 +158,17 @@ public sealed class DesktopAccountClient
             if (value.Length != 2) return null;
             switch (value[0])
             {
-                case "state" when receivedState is null: receivedState = value[1]; break;
-                case "code" when code is null: code = value[1]; break;
-                case "error" when error is null: error = value[1]; break;
-                default: return null;
+                case "state" when receivedState is null:
+                    receivedState = value[1];
+                    break;
+                case "code" when code is null:
+                    code = value[1];
+                    break;
+                case "error" when error is null:
+                    error = value[1];
+                    break;
+                default:
+                    return null;
             }
         }
         if (receivedState is null || !CryptographicOperations.FixedTimeEquals(

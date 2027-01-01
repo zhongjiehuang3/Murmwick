@@ -42,7 +42,7 @@ function refreshConnectionSummary(){
   $('connectionState').textContent=verifiedKeys.get(p?.id)===$('apiKey').value.trim()&&$('apiKey').value.trim()?t('密钥已验证'):$('apiKey').value.trim()?t('已填写'):t('待配置');
   $('connectProvider').disabled=busy||realtimeActive||!ready;
 }
-function setupProvider(){return providers.find(p=>p.id==='openai');}
+function setupProvider(){return providers[0];}
 function setupModel(){const p=setupProvider(),current=configuredModel();if(current?.provider===p.id)return current;const models=directionModels('general').filter(m=>m.provider===p.id);const chosen=preferredModelId(p.id,'general',models,directionSettings.get(`${p.id}|general`)||settings.get(p.id));return models.find(m=>m.id===chosen);}
 function refreshSetup(){
   if(!catalog)return;

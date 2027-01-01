@@ -1,0 +1,8 @@
+{
+  "openai": {
+    "website": "https://platform.openai.com/",
+    "keyUrl": "https://platform.openai.com/api-keys",
+    "docsUrl": "https://developers.openai.com/api/docs/",
+    "note": "使用 OpenAI API 账户的密钥与额度。"
+  }
+}

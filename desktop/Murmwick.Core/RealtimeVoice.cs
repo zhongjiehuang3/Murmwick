@@ -52,7 +52,14 @@ public sealed class RealtimeVoice : IAsyncDisposable
                 }
             };
         object? detection = voiceDetection
-            ? new { type = "server_vad", prefix_padding_ms = 350, silence_duration_ms = 550, create_response = true, interrupt_response = true }
+            ? new
+            {
+                type = "server_vad",
+                prefix_padding_ms = 350,
+                silence_duration_ms = 550,
+                create_response = true,
+                interrupt_response = true
+            }
             : null;
         return new
         {
@@ -126,10 +133,18 @@ public sealed class RealtimeVoice : IAsyncDisposable
             int bytes = (int)output.Length - 44;
             output.Position = 0;
             using var header = new BinaryWriter(output, Encoding.ASCII, leaveOpen: true);
-            header.Write("RIFF"u8); header.Write(bytes + 36); header.Write("WAVEfmt "u8);
-            header.Write(16); header.Write((short)1); header.Write((short)1);
-            header.Write(SampleRate); header.Write(SampleRate * 2); header.Write((short)2); header.Write((short)16);
-            header.Write("data"u8); header.Write(bytes);
+            header.Write("RIFF"u8);
+            header.Write(bytes + 36);
+            header.Write("WAVEfmt "u8);
+            header.Write(16);
+            header.Write((short)1);
+            header.Write((short)1);
+            header.Write(SampleRate);
+            header.Write(SampleRate * 2);
+            header.Write((short)2);
+            header.Write((short)16);
+            header.Write("data"u8);
+            header.Write(bytes);
             return output.ToArray();
         }
         throw new MurmwickException("No complete speech audio was returned.");
@@ -200,7 +215,7 @@ public sealed class RealtimeVoice : IAsyncDisposable
             session.socket.Options.SetRequestHeader("Authorization", "Bearer " + key);
             session.socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
             await session.socket.ConnectAsync(
-                new Uri(session.IsLive ? "wss://api.openai.com/v1/live/sessions" : "wss://api.openai.com/v1/realtime?" + query), deadline.Token).ConfigureAwait(false);
+                ModelCatalog.Socket(session.IsLive ? "live/sessions" : "realtime?" + query), deadline.Token).ConfigureAwait(false);
             await session.SendAsync(configuration, deadline.Token).ConfigureAwait(false);
             while (await session.ReceiveAsync(deadline.Token).ConfigureAwait(false) is { } incoming)
             {
@@ -221,7 +236,11 @@ public sealed class RealtimeVoice : IAsyncDisposable
     {
         if (pcm.Length is < 2 or > 96_000 || pcm.Length % 2 != 0)
             throw new MurmwickException("Realtime audio must arrive as complete 24 kHz PCM samples.");
-        return SendAsync(new { type = IsLive ? "session.input_audio.append" : "input_audio_buffer.append", audio = Convert.ToBase64String(pcm.Span) }, token);
+        return SendAsync(new
+        {
+            type = IsLive ? "session.input_audio.append" : "input_audio_buffer.append",
+            audio = Convert.ToBase64String(pcm.Span)
+        }, token);
     }
 
     public Task SetMutedAsync(bool muted, CancellationToken token) => IsLive
@@ -298,8 +317,11 @@ public sealed class RealtimeVoice : IAsyncDisposable
                 new(VoiceEventKind.Warning, "OpenAI could not transcribe the last audio turn."),
             "response.output_audio_transcript.delta" =>
                 new(VoiceEventKind.AssistantText, Str(value, "delta"), item, responseId, index),
-            "session.output_audio.delta" or "response.output_audio.delta" when value.TryGetProperty("delta", out var data) &&
-                    data.ValueKind == JsonValueKind.String && data.TryGetBytesFromBase64(out byte[]? pcm) && pcm.Length % 2 == 0 =>
+            "session.output_audio.delta" or "response.output_audio.delta"
+                when value.TryGetProperty("delta", out var data) &&
+                    data.ValueKind == JsonValueKind.String &&
+                    data.TryGetBytesFromBase64(out byte[]? pcm) &&
+                    pcm.Length % 2 == 0 =>
                 new(VoiceEventKind.Audio, Item: item, Response: responseId, ContentIndex: index, Pcm: pcm),
             "response.created" when value.TryGetProperty("response", out var started) =>
                 new(VoiceEventKind.ResponseStarted, Response: Str(started, "id")),

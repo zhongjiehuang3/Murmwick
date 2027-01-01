@@ -614,7 +614,7 @@ final class RealtimeBridge {
         }
     }
     private static void applyLiveIdentity(ObjectNode session){
-        appendInstructions(session,"Your voice model is GPT-Live-1.2 (API model ID "+Catalog.LIVE+"). Its separate Responses backend uses "+Catalog.CHAT+
+        appendInstructions(session,"Your voice model is "+Catalog.find(Catalog.OPEN_PROVIDER,Catalog.LIVE).path("name").asText()+" (API model ID "+Catalog.LIVE+"). Its separate Responses backend uses "+Catalog.CHAT+
             ". If asked which model you are, distinguish the voice model from the backend.");
         appendInstructions(session,
             "Handle greetings, ordinary conversation, and simple questions directly. Generate <|SpawnThinking|> for multi-step reasoning, careful calculations, nontrivial code, or detailed comparisons. Start the delegation before promising to check anything. When the result arrives, speak the answer in the user's language without waiting for another turn unless the caller is speaking or asked you to wait. An acknowledgement is never the answer. Ask one focused question only if a missing detail blocks a useful answer. For song or object identification use what you can hear or see directly. Pass useful clues such as lyrics, labels and distinguishing features to the backend when needed. Never invent a match.");
@@ -644,7 +644,7 @@ final class RealtimeBridge {
         return answer;
     }
     private static boolean liveMessage(JsonNode item){
-        return "message".equals(item.path("type").asText())&&ModelGateway.answerMessage(item);
+        return "message".equals(item.path("type").asText())&&ModelProfile.ACTIVE.adapter.answerMessage(item);
     }
     private void collectCompletedMessage(String id,JsonNode item,StringJoiner parts){
         if(!liveMessage(item)||!"completed".equals(item.path("status").asText("completed")))return;
@@ -1034,7 +1034,7 @@ final class RealtimeBridge {
                 public CompletionStage<?> onClose(WebSocket socket,int status,String reason){closed.run();return CompletableFuture.completedFuture(null);}
                 public void onError(WebSocket socket,Throwable error){failed.accept(error);}
             };
-            return client.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(12)).header("Authorization","Bearer "+key).buildAsync(uri,listener).thenApply(ws->new Socket(){
+            return client.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(12)).header("Authorization",ModelProfile.ACTIVE.adapter.authorization(key)).buildAsync(uri,listener).thenApply(ws->new Socket(){
                 public CompletionStage<Void> send(String text){if(!live.active())return CompletableFuture.failedFuture(new IOException("Realtime operation ended"));return ws.sendText(text,true).thenApply(s->null);}
                 public CompletionStage<Void> ping(){return ws.sendPing(java.nio.ByteBuffer.allocate(0)).thenApply(s->null);}
                 public void close(){try{ws.sendClose(1000,"Session ended").orTimeout(2,TimeUnit.SECONDS).whenComplete((v,e)->ws.abort());}catch(RuntimeException failedClose){ws.abort();}}

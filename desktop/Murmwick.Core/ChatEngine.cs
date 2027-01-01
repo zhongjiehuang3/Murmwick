@@ -3,17 +3,24 @@ using System.Text.RegularExpressions;
 
 namespace Murmwick.Core;
 
-public sealed class ChatEngine(LocalStore store, ICredentials credentials, ProviderClient client, Func<DesktopAccountProfile?>? readAccount = null,
+public sealed class ChatEngine(
+    LocalStore store,
+    ICredentials credentials,
+    ProviderClient client,
+    Func<DesktopAccountProfile?>? readAccount = null,
     ILocalQwen? qwen = null)
 {
     public const string DeviceAnalysisModel = "Murmwick · Local device analysis";
-    public const string OpenAiCredential = "Murmwick/OpenAI";
-    internal static readonly Uri OpenAiEndpoint = new("https://api.openai.com/v1/");
+    public static string OpenAiCredential => ModelCatalog.ProviderId == "openai"
+        ? "Murmwick/OpenAI" : "Murmwick/Hosted/" + ModelCatalog.ProviderId;
+    internal static Uri OpenAiEndpoint => ModelCatalog.ApiBase;
     private const int LocalThreshold = 1500;
 
     public ModelRoute Resolve(Preferences settings, ChatOptions options, string prompt, Attachment? file = null)
     {
-        string? openAiKey = options.Provider is Provider.Automatic or Provider.OpenAI ? credentials.Read(OpenAiCredential) : null;
+        string? openAiKey = options.Provider is Provider.Automatic or Provider.OpenAI
+            ? credentials.Read(OpenAiCredential)
+            : null;
         var provider = SelectProvider(settings, options, prompt, file, openAiKey is not null);
         if (provider != Provider.OpenAI && (options.WebSearch || options.DataAnalysis || file?.IsPdf == true))
             throw new MurmwickException("Web search, hosted data analysis and PDF input require OpenAI.");
@@ -39,7 +46,8 @@ public sealed class ChatEngine(LocalStore store, ICredentials credentials, Provi
             if (qwen?.IsInstalled != true) throw new MurmwickException("Set up offline chat first.");
             return await qwen.StartAsync(token).ConfigureAwait(false);
         }
-        if (options.Provider == Provider.Automatic && file is null && !options.WebSearch && !options.DataAnalysis && options.Reasoning is null)
+        if (options.Provider == Provider.Automatic && file is null &&
+            !options.WebSearch && !options.DataAnalysis && options.Reasoning is null)
         {
             if (qwen?.IsInstalled == true && PreferLocal(prompt, credentials.Read(OpenAiCredential) is not null))
                 return await qwen.StartAsync(token).ConfigureAwait(false);
@@ -84,7 +92,9 @@ public sealed class ChatEngine(LocalStore store, ICredentials credentials, Provi
 
     public static Uri CompatibleEndpoint(string address)
     {
-        if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && uri.Host is "127.0.0.1" or "[::1]"))
+        if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttps
+                && !(uri.Scheme == Uri.UriSchemeHttp && uri.Host is "127.0.0.1" or "[::1]"))
             || uri.Host.Length == 0 || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
             throw new MurmwickException("Enter an HTTPS API base URL without credentials, a query or a fragment.");
         return new Uri(uri.AbsoluteUri.TrimEnd('/') + "/");
@@ -136,7 +146,9 @@ public sealed class ChatEngine(LocalStore store, ICredentials credentials, Provi
             @"^(你(?:还)?记得我什么|你记住了什么|查看(?:我的)?记忆|what do you remember about me|show my memories)[?？。.!！]*$", RegexOptions.IgnoreCase))
         {
             var state = account is null ? null : store.AccountNotes(account.CacheOwner);
-            var remembered = state is null ? store.Memories() : state.Enabled ? state.Notes() : [];
+            var remembered = state is null
+                ? store.Memories()
+                : state.Enabled ? state.Notes() : [];
             string message = remembered.Count > 0 ? string.Join("\n", remembered.Select(n => "• " + n.Text)) :
                 (prompt.Any(c => c > 127) ? "目前没有可用记忆。" : "There are no active saved memories.");
             var recall = store.StartTurn(conversationId, prompt, "Murmwick · Memory", null, localOnly: true);
@@ -147,7 +159,8 @@ public sealed class ChatEngine(LocalStore store, ICredentials credentials, Provi
             return recall;
         }
         var route = await ResolveAsync(settings, options, prompt, file, cancellationToken);
-        var inputs = store.RecentContext(conversationId, route.Provider, file is null && route.Provider != Provider.LocalQwen).ToList();
+        var inputs = store.RecentContext(
+            conversationId, route.Provider, file is null && route.Provider != Provider.LocalQwen).ToList();
         var excerpts = options.ProjectId is null ? [] : store.SearchProject(options.ProjectId, prompt);
         string input = prompt;
         if (excerpts.Count > 0)
@@ -172,8 +185,14 @@ public sealed class ChatEngine(LocalStore store, ICredentials credentials, Provi
         var turn = store.StartTurn(conversationId, prompt, $"{DisplayProvider(route.Provider)} · {route.Model}", file, options.ProjectId);
         started(turn);
         var outcome = await RunAsync(request, delta, cancellationToken).ConfigureAwait(false);
-        if (outcome.Offline && options.Provider == Provider.Automatic && route.Provider == Provider.OpenAI &&
-            file is null && !options.WebSearch && !options.DataAnalysis && options.Reasoning is null && !cancellationToken.IsCancellationRequested)
+        if (outcome.Offline &&
+            options.Provider == Provider.Automatic &&
+            route.Provider == Provider.OpenAI &&
+            file is null &&
+            !options.WebSearch &&
+            !options.DataAnalysis &&
+            options.Reasoning is null &&
+            !cancellationToken.IsCancellationRequested)
         {
             try
             {
@@ -183,19 +202,27 @@ public sealed class ChatEngine(LocalStore store, ICredentials credentials, Provi
                 {
                     var available = await client.FindLocalModelAsync(settings, cancellationToken).ConfigureAwait(false);
                     var local = SelectProvider(available, options, prompt, openAiConfigured: false);
-                    if (local == Provider.Ollama || (local == Provider.Compatible && CompatibleEndpoint(available.CompatibleEndpoint).IsLoopback))
+                    if (local == Provider.Ollama ||
+                        (local == Provider.Compatible && CompatibleEndpoint(available.CompatibleEndpoint).IsLoopback))
                         fallback = Resolve(available, options with { Provider = local }, prompt);
                 }
                 if (fallback is not null)
                 {
-                    var retry = fallback.Provider == Provider.LocalQwen ? request with { Inputs = inputs.Select(i => i with { File = null }).ToArray() } : request;
+                    var retry = fallback.Provider == Provider.LocalQwen
+                        ? request with { Inputs = inputs.Select(i => i with { File = null }).ToArray() }
+                        : request;
                     outcome = await RunAsync(retry with { Route = fallback }, delta, cancellationToken).ConfigureAwait(false);
                     turn = turn with { Model = $"{DisplayProvider(fallback.Provider)} · {fallback.Model}" };
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            { outcome = outcome with { State = TurnState.Cancelled, Detail = "Stopped." }; }
-            catch (MurmwickException e) { outcome = outcome with { Detail = e.Message }; }
+            {
+                outcome = outcome with { State = TurnState.Cancelled, Detail = "Stopped." };
+            }
+            catch (MurmwickException e)
+            {
+                outcome = outcome with { Detail = e.Message };
+            }
         }
         turn = turn with
         {
@@ -328,11 +355,17 @@ public sealed class ChatEngine(LocalStore store, ICredentials credentials, Provi
             state = cancellationToken.IsCancellationRequested ? TurnState.Cancelled : TurnState.Partial;
             detail = cancellationToken.IsCancellationRequested ? "Stopped." : "The response timed out.";
         }
-        catch (Exception error) when (error is HttpRequestException or IOException or System.Text.Json.JsonException or MurmwickException)
+        catch (Exception error) when (error is HttpRequestException or IOException
+            or System.Text.Json.JsonException or MurmwickException)
         {
-            offline = output.Length == 0 && error is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError };
+            offline = output.Length == 0 && error is HttpRequestException
+            {
+                HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError
+            };
             state = output.Length == 0 ? TurnState.Failed : TurnState.Partial;
-            detail = error is MurmwickException ? error.Message : "The provider connection closed or returned an invalid response.";
+            detail = error is MurmwickException
+                ? error.Message
+                : "The provider connection closed or returned an invalid response.";
         }
         return new Outcome(output.ToString(), state, detail, sources, tokens, offline);
     }
@@ -360,7 +393,9 @@ public sealed class ChatEngine(LocalStore store, ICredentials credentials, Provi
         var terms = Regex.Matches(prompt.ToLowerInvariant()[..Math.Min(prompt.Length, 4000)], @"[\p{IsCJKUnifiedIdeographs}]|[\p{L}\p{Nd}]{3,}")
             .Select(m => m.Value).Distinct().Take(120).ToArray();
         var scoped = account is null ? null : store.AccountNotes(account.CacheOwner);
-        var memories = scoped is null ? store.Memories() : scoped.Enabled ? scoped.Notes() : [];
+        var memories = scoped is null
+            ? store.Memories()
+            : scoped.Enabled ? scoped.Notes() : [];
         return string.Join("\n", memories.Select(note => new
         {
             note.Text,

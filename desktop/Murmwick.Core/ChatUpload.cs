@@ -6,8 +6,11 @@ namespace Murmwick.Core;
 
 public sealed partial class LocalStore
 {
-    private static readonly HttpClient ChatTransport = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
-    { Timeout = TimeSpan.FromSeconds(30) };
+    private static readonly HttpClient ChatTransport = new(
+        new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        Timeout = TimeSpan.FromSeconds(30)
+    };
 
     public async Task<bool> UploadNextChatAsync(DesktopAccountProfile profile, CancellationToken token)
     {
@@ -18,10 +21,14 @@ public sealed partial class LocalStore
         using (var db = Open())
         using (var tx = db.BeginTransaction())
         {
-            using var find = Command(db, "SELECT id,dirty,revision,sending FROM chat_upload WHERE owner=$o AND dirty>0 ORDER BY attempted,rowid LIMIT 1", tx, ("$o", owner));
+            using var find = Command(db,
+                "SELECT id,dirty,revision,sending FROM chat_upload WHERE owner=$o AND dirty>0 ORDER BY attempted,rowid LIMIT 1",
+                tx, ("$o", owner));
             using var row = find.ExecuteReader();
             if (!row.Read()) return false;
-            id = row.GetString(0); dirty = row.GetInt64(1); revision = row.GetInt64(2);
+            id = row.GetString(0);
+            dirty = row.GetInt64(1);
+            revision = row.GetInt64(2);
             string? pending = row.IsDBNull(3) ? null : row.GetString(3);
             row.Close();
             if (pending is null)
@@ -32,7 +39,12 @@ public sealed partial class LocalStore
                 {
                     messages.Add(new { role = "user", content = turn.Prompt });
                     if (turn.Reply.Length > 0 || turn.Detail.Length > 0)
-                        messages.Add(new { role = "assistant", content = turn.Reply.Length > 0 ? turn.Reply : turn.Detail, model = turn.Model });
+                        messages.Add(new
+                        {
+                            role = "assistant",
+                            content = turn.Reply.Length > 0 ? turn.Reply : turn.Detail,
+                            model = turn.Model
+                        });
                 }
                 pending = JsonSerializer.Serialize(new
                 {
@@ -47,11 +59,14 @@ public sealed partial class LocalStore
                 save.ExecuteNonQuery();
             }
             body = pending;
-            using var attempt = Command(db, "UPDATE chat_upload SET attempted=$now WHERE id=$id", tx, ("$now", Now()), ("$id", id));
+            using var attempt = Command(db, "UPDATE chat_upload SET attempted=$now WHERE id=$id",
+                tx, ("$now", Now()), ("$id", id));
             attempt.ExecuteNonQuery();
             tx.Commit();
         }
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(DesktopAccountClient.Website, "api/desktop-connection"));
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post, new Uri(DesktopAccountClient.Website, "api/desktop-connection"));
         request.Headers.Authorization = new("Bearer", profile.ChatToken);
         request.Headers.Add("X-Murmwick-Client", "desktop");
         request.Headers.Add("X-Murmwick-Scope", "chat");

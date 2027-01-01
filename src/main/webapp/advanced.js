@@ -74,9 +74,9 @@ function realtimeUi(){
   if($('recognitionLanguage'))$('recognitionLanguage').disabled=active;
   if($('realtimeMicrophone'))$('realtimeMicrophone').disabled=Boolean(rt?.stopping);
   $('connectRealtime').disabled=active||busy||publicInsecure;$('endRealtime').disabled=!active;
-  $('recordRealtime').disabled=!rt?.ready||rt?.stopping||rt?.idleEnded;$('interruptRealtime').disabled=!rt?.ready||rt.transcription||rt?.idleEnded||rt?.model?.id?.startsWith('gpt-live-1');
+  $('recordRealtime').disabled=!rt?.ready||rt?.stopping||rt?.idleEnded;$('interruptRealtime').disabled=!rt?.ready||rt.transcription||rt?.idleEnded||liveVoiceModel(rt?.model);
   $('recordRealtime').textContent=rt?.recording?t('暂停麦克风'):t('开启麦克风');
-  $('send').disabled=busy||!ready||publicInsecure||($('task').value==='realtime'&&(!rt?.ready||rt.transcription||rt.idleEnded||rt.model?.id?.startsWith('gpt-live-1')));
+  $('send').disabled=busy||!ready||publicInsecure||($('task').value==='realtime'&&(!rt?.ready||rt.transcription||rt.idleEnded||liveVoiceModel(rt.model)));
   document.querySelectorAll('.history button').forEach(b=>b.disabled=active||busy);
   if(typeof refreshLiveTools==='function')refreshLiveTools();
   if(typeof refreshComposerVoice==='function')refreshComposerVoice();
@@ -95,7 +95,7 @@ function stopPlayback(state=rt){if(!state)return;for(const node of state.playing
 function playAudio(base64,event){
   if(!rt||rt.barging)return;const responseId=event.response_id||rt.currentResponse||'unknown';
   if(rt.skippedAudioResponse===responseId){
-    if(!rt.model?.id?.startsWith('gpt-live-1')||rt.nextPlay-rt.audio.currentTime>5||rt.playing.size>=8192)return;
+    if(!liveVoiceModel(rt.model)||rt.nextPlay-rt.audio.currentTime>5||rt.playing.size>=8192)return;
     rt.skippedAudioResponse=null;
   }
   const raw=atob(base64);if(!raw.length||raw.length%2)return;
@@ -126,7 +126,7 @@ function finishRealtimeMapReply(state){
   if(state?.assistant?.realtimeReplyPending){delete state.assistant.realtimeReplyPending;queueRender();}
 }
 function interruptRealtime(){
-  if(!rt?.ready||rt.transcription||rt.model?.id?.startsWith('gpt-live-1'))return;
+  if(!rt?.ready||rt.transcription||liveVoiceModel(rt.model))return;
   if(rt.webSearch||rt.visualExplanations)rtSend({type:'murmwick.cancel_search'});
   if(typeof StarRealtimeSearch!=='undefined')StarRealtimeSearch.clear(rt);
   if(rt.currentResponse)rt.ignoredResponses.add(rt.currentResponse);if(rt.responding)rtSend({type:'response.cancel'});
@@ -156,7 +156,7 @@ function rtEvent(event){
     if(rt.transcription||typeof StarVisuals==='undefined'||(event.response_id&&(rt.ignoredResponses.has(event.response_id)||rt.currentResponse!==event.response_id)))return;
     const visual=StarVisuals.voiceVisual(event.spec);
     if(!visual)return;
-    if(rt.model?.id?.startsWith('gpt-live-1')){
+    if(liveVoiceModel(rt.model)){
       const streams=rt.liveTranscripts;
       const assistant=streams?.assistant,user=streams?.user;
       const offset=Number.isFinite(event.offset_ms)?event.offset_ms:null;
@@ -241,10 +241,10 @@ function rtEvent(event){
       state.rejectionTimer=setTimeout(state.clearRejection,4500);
       return;
     }
-    const message=rt.model?.id?.startsWith('gpt-live-1')&&rt.webSearch&&event.errorCode==='responses_validation_failed'?t('联网后台配置失败，请检查账户的模型和搜索权限，或关闭联网后重新连接。'):event.message;
+    const message=liveVoiceModel(rt.model)&&rt.webSearch&&event.errorCode==='responses_validation_failed'?t('联网后台配置失败，请检查账户的模型和搜索权限，或关闭联网后重新连接。'):event.message;
     rt.failureMessage=message;realtimeNotice(message);if(!rt.ready||rt.dictation)endRealtime(message);return;
   }
-  if(rt.model?.id?.startsWith('gpt-live-1')){
+  if(liveVoiceModel(rt.model)){
     if(event.type==='murmwick.live_reasoning'){
       const state=rt, id=event.delegationId;
       if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,150}$/.test(id))return;
@@ -546,7 +546,7 @@ function bindLiveContext(state,owns,library){
 $('connectRealtime').onclick=()=>connectRealtime();
 async function connectRealtime(dictation, voiceModel){
   if(rt||rtConnecting||busy||publicInsecure)return;const model=dictation?.model||voiceModel||selectedModel();if(!model?.categories.includes('realtime'))return;
-  const chatMode=model.id==='gpt-live-1.2'?(Object.hasOwn(catalog.chatModes??{},chatModeId)?chatModeId:'medium'):undefined;
+  const chatMode=liveVoiceModel(model)?(Object.hasOwn(catalog.chatModes??{},chatModeId)?chatModeId:'medium'):undefined;
   if(typeof clearRealtimeRecovery==='function')clearRealtimeRecovery();
   const key=$('apiKey').value.trim();if(!key){realtimeNotice(t("请填写 OpenAI API Key。"));openSetup();return;}
   const search=$('webSearch'),visualExplanations=model.outputs.includes('audio');
@@ -565,8 +565,8 @@ async function connectRealtime(dictation, voiceModel){
   try{
     // Wait for an earlier cancelled preparation to release any unsent identity.
     await previousPreparation;if(!current())return;
-    const history=model.id==='gpt-live-1.2'?currentLiveHistory():[];
-    const librarySearch=Boolean(expectedEmail&&model.id==='gpt-live-1.2'&&$('librarySearch')?.checked);
+    const history=liveVoiceModel(model)?currentLiveHistory():[];
+    const librarySearch=Boolean(expectedEmail&&liveVoiceModel(model)&&$('librarySearch')?.checked);
     operation=await StarProviderOperations.prepare('realtime',{...(history.length?{history}:{}),librarySearch,provider:model.provider,model:model.id,apiKey:key,chatMode,voice:$('voice')?.value||'',accent:$('accent')?.value||'british',transcriptMode:model.outputs.includes('audio')?'conversation':undefined,transcriptionLanguage:model.outputs.includes('audio')?transcriptionLanguage:undefined,visualExplanations,webSearch,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',parameters:{},expectedEmail});
     if(!current()){if(operation.fresh)StarProviderOperations.discardUnsent(operation);return;}
     if(!operation.fresh){const previous=await StarProviderOperations.query(operation.id);if(!current())return;if(!['ABSENT','CLAIMED'].includes(previous.operationState))throw new StarProviderOperations.Pending(operation.id,previous.operationState,'The previous live session may already have been opened. Check its result or explicitly allow a separate session; audio will not be replayed.');}
@@ -576,7 +576,7 @@ async function connectRealtime(dictation, voiceModel){
     if(!current()||rt?.generation!==generation)return;
     // Finish pending account work before the relay starts its handshake timer.
     const ownsOperation=StarProviderOperations.ownerGuard();
-    if(model.id==='gpt-live-1.2'&&!dictation){
+    if(liveVoiceModel(model)&&!dictation){
       // The operation is now owned by rt. Cancelling the browser prompt must
       // not keep a later connection waiting for an answer to this one.
       releasePreparation();
@@ -651,8 +651,8 @@ async function beginRecording(){
     if(rt!==state||state.idleEnded){stream.getTracks().forEach(t=>t.stop());return;}
     await state.audio.resume();if(rt!==state||state.idleEnded){stream.getTracks().forEach(t=>t.stop());return;}
     if(state.audio.state&&state.audio.state!=='running')throw new Error(t('音频设备未能启动，请检查系统音频设置。'));
-    if(!state.transcription&&!state.model?.id?.startsWith('gpt-live-1'))interruptRealtime();
-    state.source=state.audio.createMediaStreamSource(stream);const capture=state.capture=new AudioWorkletNode(state.audio,'murmwick-capture',{processorOptions:{live:!!state.model?.id?.startsWith('gpt-live-1')}});state.sentBytes=0;
+    if(!state.transcription&&!liveVoiceModel(state.model))interruptRealtime();
+    state.source=state.audio.createMediaStreamSource(stream);const capture=state.capture=new AudioWorkletNode(state.audio,'murmwick-capture',{processorOptions:{live:!!liveVoiceModel(state.model)}});state.sentBytes=0;
     // These transcription models use manual turn detection. Commit bounded
     // segments while recording and the final segment when pausing.
     state.manualTranscription=false;
@@ -660,7 +660,7 @@ async function beginRecording(){
     const showMicTrouble=message=>{realtimeMicStatus(message);const details=typeof $==='function'?$('realtimeDetails'):null;if(details)details.open=true;};
     const failed=()=>{
       if(rt!==state||state.capture!==capture||!state.recording||state.stopping)return;
-      if(state.dictation||state.model?.id?.startsWith('gpt-live-1')){
+      if(state.dictation||liveVoiceModel(state.model)){
         const message=t('麦克风连接已中断，请重新开启。');
         if(typeof composerVoice!=='undefined'&&composerVoice)showError(message);
         endRealtime(message,true);return;
@@ -674,7 +674,7 @@ async function beginRecording(){
     track.addEventListener('mute',()=>{if(rt===state&&state.capture===capture){state.micInputMuted=true;showMicTrouble('麦克风输入暂不可用，请检查系统设置或切换麦克风。');}});
     track.addEventListener('unmute',()=>{if(rt===state&&state.capture===capture){state.micInputMuted=false;realtimeMicStatus('');}});
     capture.onprocessorerror=failed;
-    if(state.model?.id?.startsWith('gpt-live-1'))state.barge=liveInterruption(state);
+    if(liveVoiceModel(state.model))state.barge=liveInterruption(state);
     capture.port.onmessage=e=>{
       if(rt!==state||state.capture!==capture)return;
       if(e.data.bargeLevel!==undefined){
@@ -701,15 +701,15 @@ async function beginRecording(){
       await state.rtc.setMicrophone(track);
       if(rt!==state||state.idleEnded)return;
     }
-    state.source.connect(state.capture);state.capture.connect(state.audio.destination);if(state.model?.id?.startsWith('gpt-live-1')&&state.liveMuted){await liveAudioControl('unmute');if(rt!==state||state.idleEnded)return;state.liveMuted=false;}state.recording=true;state.stopping=false;state.recordStart=performance.now();
+    state.source.connect(state.capture);state.capture.connect(state.audio.destination);if(liveVoiceModel(state.model)&&state.liveMuted){await liveAudioControl('unmute');if(rt!==state||state.idleEnded)return;state.liveMuted=false;}state.recording=true;state.stopping=false;state.recordStart=performance.now();
     state.dictation?.started();
     state.lastMicSignal=0;state.lastMicFrame=null;realtimeMicStatus(state.micInputMuted?'麦克风输入暂不可用，请检查系统设置或切换麦克风。':'');
     const watchMic=()=>{if(rt!==state||!state.recording||state.stopping)return;const now=performance.now();if(state.audio.state&&state.audio.state!=='running'){if(!state.micRecoveryAttempted){state.micRecoveryAttempted=true;try{Promise.resolve(state.audio.resume()).catch(()=>{});}catch{}}showMicTrouble('音频处理已暂停，请暂停并重新开启麦克风。');}else if(state.micInputMuted)showMicTrouble('麦克风输入暂不可用，请检查系统设置或切换麦克风。');else if(state.lastMicFrame===null||now-state.lastMicFrame>=4000)showMicTrouble('麦克风无音频数据，请检查浏览器或系统输入设备。');state.micTimer=setTimeout(watchMic,4000);};
     state.micTimer=setTimeout(watchMic,4000);
-    realtimeState(t('● 正在听'));realtimeNotice(state.model?.id?.startsWith('gpt-live-1')?t('语音会持续发送；GPT Live 按会话时长计费，后台模型和工具另计费。'):t('语音会持续发送，停顿后自动回复；每段语音结束后显示识别文字，转写可能产生额外费用。')+(state.manualTranscription?' '+t('此转写模式请操作页面以保持登录；连续 10 分钟无操作后会话结束。'):''));realtimeUi();
+    realtimeState(t('● 正在听'));realtimeNotice(liveVoiceModel(state.model)?t('语音会持续发送；GPT Live 按会话时长计费，后台模型和工具另计费。'):t('语音会持续发送，停顿后自动回复；每段语音结束后显示识别文字，转写可能产生额外费用。')+(state.manualTranscription?' '+t('此转写模式请操作页面以保持登录；连续 10 分钟无操作后会话结束。'):''));realtimeUi();
   }catch(e){state.stream?.getTracks().forEach(t=>t.stop());state.source?.disconnect();state.capture?.disconnect();if(rt===state&&!state.idleEnded){if(state.dictation){endRealtime(e.message,true);return;}const message=microphoneError(e);
     if(typeof composerVoice!=='undefined'&&composerVoice)showError(message);
-    if(state.model?.id?.startsWith('gpt-live-1')||typeof composerVoice!=='undefined'&&composerVoice){endRealtime(message,true);return;}
+    if(liveVoiceModel(state.model)||typeof composerVoice!=='undefined'&&composerVoice){endRealtime(message,true);return;}
     state.stopping=false;realtimeNotice(message);realtimeUi();}}
 }
 // Silence incoming sound locally while the user speaks. The live service still
@@ -759,11 +759,11 @@ async function finishRecording(){
     await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error(t("音频处理超时，请重新连接。"))),2000);state.flushDone=()=>{clearTimeout(timer);resolve();};state.capture.port.postMessage('flush');});
     if(rt!==state||state.idleEnded)return;
     state.capture.disconnect();state.recording=false;
-    if(state.model?.id?.startsWith('gpt-live-1')){await liveAudioControl('mute');if(rt!==state||state.idleEnded)return;state.liveMuted=true;}
+    if(liveVoiceModel(state.model)){await liveAudioControl('mute');if(rt!==state||state.idleEnded)return;state.liveMuted=true;}
     state.stopping=false;
     // Finish the current turn when the microphone is paused during speech.
     if(state.manualTranscription&&state.uncommittedBytes>=4800){rtSend({type:'input_audio_buffer.commit'});state.dictation?.committed();state.uncommittedBytes=0;}
-    else if(state.speechActive&&!state.transcription&&!state.model?.id?.startsWith('gpt-live-1')){state.speechActive=false;rtSend({type:'input_audio_buffer.commit'});rtSend({type:'response.create'});}
+    else if(state.speechActive&&!state.transcription&&!liveVoiceModel(state.model)){state.speechActive=false;rtSend({type:'input_audio_buffer.commit'});rtSend({type:'response.create'});}
     realtimeState(t('麦克风已暂停'));realtimeUi();
   }catch(e){endRealtime(e.message);}
 }
@@ -801,7 +801,7 @@ function endRealtime(message=t("实时连接已结束。"),normal=false){
       state.socket.onclose=()=>settleRealtimeReceipt(state.operationId,owner);
       state.socket.close(1000,'Session ended');
     }else if(orderly){const owner=StarProviderOperations.ownerGuard();
-      if(state.model?.id?.startsWith('gpt-live-1')){
+      if(liveVoiceModel(state.model)){
         // Live reports final usage asynchronously; keep the socket open until
         // the bridge observes session.closed, then reconcile the receipt.
         let closed=false;const timer=setTimeout(()=>{if(closed)return;closed=true;state.rtc?.close();if(owner())StarProviderOperations.markUnknown(state.operationId);state.socket.close();},20000);
@@ -817,7 +817,7 @@ function endRealtime(message=t("实时连接已结束。"),normal=false){
 }
 $('endRealtime').onclick=()=>endRealtime(t('实时连接已结束。'),true);window.addEventListener('pagehide',()=>endRealtime());
 document.addEventListener('murmwick:realtime-text',async()=>{
-  if(!rt?.ready||rt.transcription||rt.model?.id?.startsWith('gpt-live-1')){realtimeNotice(t("请先连接语音对话模型；转写模型只接收语音。"));return;}
+  if(!rt?.ready||rt.transcription||liveVoiceModel(rt.model)){realtimeNotice(t("请先连接语音对话模型；转写模型只接收语音。"));return;}
   if(rt.stopping||rt.textPending){realtimeNotice(t('请等待当前输入处理完成。'));return;}
   const text=$('prompt').value.trim();if(!text)return;const state=rt;state.textPending=true;
   try{const image=await readInputFile();if(rt!==state)return;interruptRealtime();const content=[{type:'input_text',text}];if(image)content.push({type:'input_image',image_url:image});rtSend({type:'conversation.item.create',item:{type:'message',role:'user',content}});rt.acceptAudio=true;rtSend({type:'response.create'});addRtMessage('user',text);$('prompt').value='';if(typeof resetMemoryInputTracking==='function')resetMemoryInputTracking();realtimeState(t("等待回复"));}catch(e){realtimeNotice(e.message);}finally{state.textPending=false;}
@@ -825,11 +825,11 @@ document.addEventListener('murmwick:realtime-text',async()=>{
 document.addEventListener('murmwick:modelchanged',()=>{
   if(rt||rtConnecting)endRealtime();const m=selectedModel();
   $('realtimeTitle').textContent=m?.outputs.includes('audio')?t("实时语音对话"):t("实时语音转写");
-  if(m?.categories.includes('realtime')){$('prompt').disabled=!m.outputs.includes('audio')||m.id?.startsWith('gpt-live-1');realtimeUi();}
+  if(m?.categories.includes('realtime')){$('prompt').disabled=!m.outputs.includes('audio')||liveVoiceModel(m);realtimeUi();}
 });
 function refreshComposerVoice() {
-  const button=$('startVoice'), chat=$('task').value==='chat'&&$('provider').value==='openai';
-  button.hidden=!chat||!catalog?.models.some(model=>model.provider==='openai'&&model.id==='gpt-live-1.2');
+  const button=$('startVoice'), chat=$('task').value==='chat';
+  button.hidden=!chat||!catalog?.models.some(model=>model.provider===$('provider').value&&liveVoiceModel(model));
   button.disabled=!composerVoice&&(!ready||busy||cloudHydrating||realtimeActive||publicInsecure||
     (typeof activeDictation!=='undefined'&&Boolean(activeDictation)));
   const label=t(composerVoice?'结束语音对话':'开始语音对话');
@@ -846,7 +846,7 @@ $('startVoice').onclick=()=>{
   if(composerVoice){endRealtime('',true);return;}
   if($('startVoice').disabled)return;
   if(!$('apiKey').value.trim()){openSetup();return;}
-  const model=catalog.models.find(item=>item.provider==='openai'&&item.id==='gpt-live-1.2');
+  const model=catalog.models.find(item=>item.provider===$('provider').value&&liveVoiceModel(item));
   if(model){showError('');connectRealtime(undefined,model);}
 };
 
@@ -882,7 +882,7 @@ $('liveFileInput').onchange=async()=>{
     dialog.close();
     return;
   }
-  const target=catalog.models.find(m=>m.provider==='openai'&&m.categories.includes('chat'));
+  const target=catalog.models.find(m=>m.provider===$('provider').value&&m.categories.includes('chat'));
   const input=$('inputFile'), combined=[...input.files,...picker.files];
   try{
     if(!target)throw Error(t('请先选择支持图片的聊天模型。'));

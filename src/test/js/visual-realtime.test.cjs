@@ -1,3 +1,4 @@
+const createVoiceContext = require('./voice-context.cjs');
 const { test } = require('node:test'),
   assert = require('node:assert/strict'),
   fs = require('node:fs'),
@@ -49,7 +50,7 @@ test('realtime events display user transcription and stream assistant text witho
     statuses = [];
   let renders = 0,
     stops = 0;
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: {
       transcription: false,
       ignoredResponses: new Set(),
@@ -107,7 +108,7 @@ test('normal realtime close retires only an observed terminal receipt', async ()
   const source = fs.readFileSync(path.join(root, 'advanced.js'), 'utf8'),
     calls = [];
   let count = 0;
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     StarProviderOperations: {
       query: async () => {
         calls.push('query');
@@ -137,7 +138,7 @@ test('normal realtime close retires only an observed terminal receipt', async ()
 test('streaming transcript may arrive before speech detection without duplicating the user turn', () => {
   const source = fs.readFileSync(path.join(root, 'advanced.js'), 'utf8'),
     messages = [];
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: {
       transcription: false,
       ignoredResponses: new Set(),
@@ -289,7 +290,7 @@ test('a signed trend chart is shared by written replies and voice cards', () => 
       this.children.push(...nodes);
     },
   });
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     document: { createElement, createElementNS: (_namespace, tag) => createElement(tag) },
   });
   vm.runInContext(fs.readFileSync(path.join(root, 'visuals.js'), 'utf8'), ctx);
@@ -347,7 +348,7 @@ test('a reply simulation recalculates its display from bounded data and resets t
       },
     }),
   };
-  const context = vm.createContext({ document });
+  const context = createVoiceContext({ document });
   vm.runInContext(fs.readFileSync(path.join(root, 'visuals.js'), 'utf8'), context);
   let panel;
   context.placeholder = {
@@ -380,7 +381,7 @@ test('voice visuals follow their spoken section and merge across the tool contin
     currentResponse: 'current',
     ignoredResponses: new Set(['interrupted']),
   };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     StarVisuals: visuals,
     t: x => x,
@@ -426,7 +427,7 @@ test('Live voice keeps visuals with the relevant turn and ignores stale delegati
   const source = fs.readFileSync(path.join(root, 'advanced.js'), 'utf8'),
     messages = [];
   const state = { model: { id: 'gpt-live-1' }, transcription: false };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     current: { messages },
     StarVisuals: visuals,
@@ -459,7 +460,7 @@ test('Live splits a short interjection after a finished sentence and files a lat
   const source = fs.readFileSync(path.join(root, 'advanced.js'), 'utf8'),
     messages = [];
   const state = { model: { id: 'gpt-live-1.2' }, transcription: false };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     StarVisuals: visuals,
     t: x => x,
@@ -499,7 +500,7 @@ test('Live immediately frees pending visual slots on each correction and keeps t
   const source = fs.readFileSync(path.join(root, 'advanced.js'), 'utf8'),
     messages = [];
   const state = { model: { id: 'gpt-live-1.2' }, transcription: false };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     current: { messages },
     StarVisuals: visuals,

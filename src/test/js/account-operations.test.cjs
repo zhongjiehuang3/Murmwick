@@ -30,6 +30,7 @@ function fixture(handler) {
     return elements.get(id);
   };
   const context = vm.createContext({
+    providers: require('../resources/catalog.json').providers,
     window: {},
     crypto: require('node:crypto').webcrypto,
     sessionStorage: {

@@ -51,7 +51,9 @@ public sealed class DesktopTests : IDisposable
         var website = await opened.Task.WaitAsync(timeout.Token);
         Assert.Equal("https", website.Scheme);
         Assert.Equal("murmwick.zhongjiehuang.com", website.Host);
-        var query = website.Query[1..].Split('&').Select(pair => pair.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1]);
+        var query = website.Query[1..].Split('&')
+            .Select(pair => pair.Split('=', 2))
+            .ToDictionary(pair => pair[0], pair => pair[1]);
         var callback = $"http://127.0.0.1:{query["desktopPort"]}/murmwick/connect";
         using var client = new HttpClient(new HttpClientHandler { UseProxy = false });
         using var wrong = await client.GetAsync($"{callback}?state=incorrect&error=cancelled", timeout.Token);
@@ -67,9 +69,13 @@ public sealed class DesktopTests : IDisposable
     public void SharesOpenAiCatalogueAndChoosesProviders()
     {
         var settings = new Preferences { OllamaModel = "local-model" };
-        Assert.Contains(ModelCatalog.OpenAiModels, model => model.Id == settings.OpenAiModel && model.Reasoning.Length > 0);
-        Assert.Contains(ModelCatalog.OpenAiModels, model => model.Id == ModelCatalog.Terra && model.Reasoning.Contains("none"));
-        Assert.Contains(ModelCatalog.OpenAiModels, model => model.Id == ModelCatalog.Luna && model.Reasoning.Contains("high"));
+        Assert.Contains(ModelCatalog.OpenAiModels,
+            model => model.Id == settings.OpenAiModel && model.Reasoning.Length > 0);
+        Assert.Contains(ModelCatalog.OpenAiModels,
+            model => model.Id == ModelCatalog.Terra && model.Reasoning.Contains("none"));
+        Assert.Contains(ModelCatalog.OpenAiModels,
+            model => model.Id == ModelCatalog.Luna && model.Reasoning.Contains("high"));
+
         var automatic = new ChatOptions(Provider.Automatic);
         Assert.Equal(Provider.Ollama, ChatEngine.SelectProvider(settings, automatic, "short"));
         Assert.Equal(Provider.OpenAI, ChatEngine.SelectProvider(settings, automatic with { Reasoning = "high" }, "short"));
@@ -77,9 +83,11 @@ public sealed class DesktopTests : IDisposable
         Assert.Equal(Provider.OpenAI, ChatEngine.SelectProvider(settings, automatic,
             "read this", new Attachment("sample.pdf", "application/pdf", [0])));
         Assert.Equal(Provider.Compatible, ChatEngine.SelectProvider(settings, new ChatOptions(Provider.Compatible), "short"));
+
         var custom = new Preferences { CompatibleEndpoint = "https://example.net/v1", CompatibleModel = "custom" };
         Assert.Equal(Provider.Compatible, ChatEngine.SelectProvider(custom, automatic, "short", openAiConfigured: false));
-        Assert.Equal(Provider.OpenAI, ChatEngine.SelectProvider(custom, automatic with { WebSearch = true }, "short", openAiConfigured: false));
+        Assert.Equal(Provider.OpenAI, ChatEngine.SelectProvider(
+            custom, automatic with { WebSearch = true }, "short", openAiConfigured: false));
     }
 
     [Fact]
@@ -651,9 +659,12 @@ public sealed class DesktopTests : IDisposable
         var input = new MemoryStream(Encoding.UTF8.GetBytes("a,b\n1,2"));
         var file = await Attachments.ReadAsync("sample.csv", input);
         Assert.Equal("text/plain", file.MediaType);
-        await Assert.ThrowsAsync<MurmwickException>(() => Attachments.ReadAsync("sample.txt", new MemoryStream([0xff])));
-        await Assert.ThrowsAsync<MurmwickException>(() => Attachments.ReadAsync("sample.txt", new MemoryStream(new byte[96_001])));
-        await Assert.ThrowsAsync<MurmwickException>(() => Attachments.ReadAsync("sample.exe", new MemoryStream([0])));
+        await Assert.ThrowsAsync<MurmwickException>(() =>
+            Attachments.ReadAsync("sample.txt", new MemoryStream([0xff])));
+        await Assert.ThrowsAsync<MurmwickException>(() =>
+            Attachments.ReadAsync("sample.txt", new MemoryStream(new byte[96_001])));
+        await Assert.ThrowsAsync<MurmwickException>(() =>
+            Attachments.ReadAsync("sample.exe", new MemoryStream([0])));
     }
 
     [Fact]

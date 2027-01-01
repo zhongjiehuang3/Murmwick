@@ -11,7 +11,7 @@ Murmwick Desktop runs in a native WinUI 3 window on Windows 10 version 22H2 (bui
 1. Select the desktop download icon in the web workspace and confirm Windows. Open the downloaded setup file. It installs Murmwick for the current Windows user and starts the app when it finishes.
 2. Select **Sign in to Murmwick** in the sidebar and approve the connection in your browser. The app displays the name saved to your account and uses your website chat model and active OpenAI key. On upgrade, Murmwick reuses your saved account memory connection. If an older sign-in needs approval, choose **Connect account sync** in the sidebar and confirm the same account on the website. Use **Refresh from website** after changing a website API key or model. After connecting, new Windows chats appear in the same account on the website, including empty chats, questions and replies. Pending changes upload when the PC reconnects. Older chats without an account owner and local files remain on the PC. Manual model connections are under **Settings → Advanced tools → Model and reasoning → Model connections**.
 3. Type a message or click the microphone to speak. The waveform follows the microphone level and live transcription previews the words as you speak. Click the microphone again to finish and send. If you already have a draft, it adds the words to that draft. Voice transcription uses the connected OpenAI key. **Settings → Advanced tools → Model and reasoning** contains model controls. Enter sends and Shift+Enter inserts a line break.
-4. Use the file picker to attach UTF-8 text, CSV, JSON, PDF, PNG, JPEG or WebP. Text files support up to 96 KB and PDFs and images up to 6 MiB. PDF analysis uses OpenAI. Image input on other providers requires a vision model.
+4. Use the file picker for UTF-8 text, CSV, JSON, PDF, PNG, JPEG or WebP. Text files can contain up to 96,000 bytes. PDFs and images can be up to 6 MiB each. PDF analysis uses OpenAI. Other providers need a vision model for images.
 5. Open the **All-purpose chat** menu for image generation and editing, audio-file transcription and live voice. The selected audio or image input goes to OpenAI. Use Read aloud on a chat reply to hear it through an installed Windows voice.
 6. Open Scheduled tasks to save a recurring prompt, check past runs, or start the worker at sign-in. A recurring task uses the model configured for its chosen connection. Change the default cloud model in Settings to change the model used by future OpenAI runs.
 7. Select **Device** in the app header to see 5- or 30-minute trends for CPU, memory, GPU and disks. Expand a category for network and power trends, capacity bars or a process ranking. The background worker collects readings about every two seconds while the Windows session and worker are running. Expand **Hardware and firmware** for device inventory. Windows and hardware drivers determine which measurements are available.
@@ -21,7 +21,7 @@ Murmwick Desktop runs in a native WinUI 3 window on Windows 10 version 22H2 (bui
 
 **Offline chat.** While online, select **Set up offline chat** in the sidebar. The 491 MB Qwen2.5-0.5B-Instruct download resumes after interruption and is checked against its SHA-256 before use. Automatic mode starts it on demand for simple text chats, including after restarting without internet. You can also choose **Offline Qwen** in model settings. Search, hosted tools and PDF input still require a cloud connection. Existing manually configured local engines remain available.
 
-OpenAI web search returns linked sources. Hosted data analysis uses OpenAI's Code Interpreter tool. The desktop streams directly from OpenAI, Ollama at loopback, or the configured compatible API. In Settings, the OpenAI list includes GPT-6.1 Terra and GPT-6 Luna alongside GPT-6.2 Sol and Astra. Turn on **Search the web** next to the attachment button for a current question.
+OpenAI web search returns links to sources. Hosted data analysis uses OpenAI's Code Interpreter tool. The desktop streams directly from OpenAI, a local Ollama server or the configured compatible API. The OpenAI options in Settings combine chat models from the [shared catalogue](../docs/model-catalog.md) with GPT-6.1 Terra and GPT-6 Luna. See [`ModelCatalog`](Murmwick.Core/Models.cs) for the selection list. Turn on **Search the web** next to the attachment button to look up current information.
 
 Open **Settings → Language / 界面语言** to switch between English, Simplified Chinese and the Windows language. To update, finish active work, close Murmwick and run the newer setup from the download page. Setup replaces the installed app and preserves its local data.
 
@@ -31,9 +31,9 @@ Complex tasks use the account's OpenAI connection, with Luna or Terra selected a
 
 Ask for a PDF or say **把刚才的回复保存成 PDF**. Use a directory or full PDF filename in the request when computer operation is on. The default location is Desktop. With computer operation off, use **Save PDF** on the generated file card to choose a location.
 
-Say **把这批领料和工时做成 Excel，存到文档** and select the folder of source tables when prompted. Use a batch for one production period, with headers such as `产品,领料数量,材料单价` for material and `产品,机器工时,完工数量,人工成本` for work logs. An optional table with a `制造费用` column supplies shared costs for allocation by machine hours. UTF-8 CSV and ordinary XLSX tables are supported. Open the workbook from the result and check its Review sheet for missing or inconsistent data. Say **把刚才那份按产品汇总** to add a summary to the same workbook.
+Say **把这批领料和工时做成 Excel，存到文档** and select the folder of source tables when prompted. Use a batch for one production period, with headers such as `产品,领料数量,材料单价` for material and `产品,机器工时,完工数量,人工成本` for work logs. An optional table with a `制造费用` column supplies shared costs for allocation by machine hours. UTF-8 CSV and ordinary XLSX tables are supported. Open the workbook from the result and check its `Review` sheet for missing or inconsistent data. Say **把刚才那份按产品汇总** to add a summary to the same workbook.
 
-Say **把这批照片按拍摄日期整理** to save verified copies in date folders under **Murmwick Photos**. Photos without an original capture date go into **Unknown date**. To resume an interrupted local workbook or photo task, open its conversation and say **继续刚才的任务**.
+Say **把这批照片按拍摄日期整理** to save verified copies in date folders under `Murmwick Photos`. Photos without an original capture date go into `Unknown date`. To resume an interrupted local workbook or photo task, open its conversation and say **继续刚才的任务**.
 
 The main window and background worker start at Windows sign-in. Closing with active work or an unsent draft prompts for confirmation.
 
@@ -51,28 +51,46 @@ The worker runs up to two tasks at a time. One overdue run is eligible when the 
 
 ## Build and distribution
 
-On an x64 Windows machine, install PowerShell 7.4 or later, Inno Setup 6 and the .NET 10 SDK pinned in `global.json`. The build verifies the pinned llama.cpp b12753 Windows CPU runtime and includes its inference libraries and the Microsoft-signed x64 Visual C++ redistributable DLLs. Install the x64 VC++ Redistributable on the build machine or set VCToolsRedistDir. Supply a cached upstream ZIP with `-QwenRuntimeArchive` to build offline. NuGet restores the Windows SDK build tools. A Git checkout needs Git. The desktop source ZIP from the download page includes the source commit stamp and the model catalog. Extract the full ZIP, then run these commands from its `desktop` directory.
+### Portable tests
+
+From `desktop/`, use the .NET 10 SDK specified in [`global.json`](global.json). The tests use the same [model catalogue](../src/main/resources/catalog.json) as the web build.
 
 ```powershell
 dotnet test Murmwick.Tests/Murmwick.Tests.csproj -c Release
+```
+
+### Windows package
+
+On x64 Windows, install the same .NET 10 SDK, PowerShell 7.4 or later and Inno Setup 6. Install the x64 VC++ Redistributable or set `VCToolsRedistDir`. The build verifies the pinned llama.cpp `b12753` Windows CPU runtime and bundles its inference libraries and the Microsoft-signed x64 Visual C++ redistributable DLLs. To use a cached runtime ZIP, pass `-QwenRuntimeArchive`. NuGet restores the Windows SDK build tools.
+
+A Git checkout requires Git. The downloadable desktop source ZIP includes the source commit stamp and model catalogue. Extract the full ZIP and run the following command from `desktop/`.
+
+```powershell
 ./build-windows.ps1
 ```
 
-The build produces `out/app/Murmwick.exe` and a self-contained setup, SHA-256 checksum and package manifest in `out/release/`. With Python 3 on PATH, run `./verify-windows.ps1` in a disposable Windows profile to test automatic installation and startup, live device readings, local chat, background execution and uninstall. To also exercise the SQLite upgrade from the earlier test package, pass its local installer path with `-PreviousInstaller`. The GitHub workflow is an optional manual runner for build and installation checks.
+The build writes `out/app/Murmwick.exe`, then places the self-contained installer, SHA-256 checksum and package manifest in `out/release/`.
 
-The build generates numeric installer metadata from UTC. The download page keeps stable filenames and displays the SHA-256 links. Keep the verified installer, its matching source ZIP and checksums off the servers. Use [publish-windows-download.py](../deploy/publish-windows-download.py) to replace the live download on each serving host. Pass the current installer digest via `--expect-preview-sha256` and the previous page digest via `--expect-page-sha256` when supplying `--page`. The publisher verifies the staged files, swaps the preview directory and removes the displaced copy. Use the same verified assets to reattach downloads after a WAR replacement.
+With Python 3 on `PATH`, run `./verify-windows.ps1` in a disposable Windows profile to check automatic installation and startup, live device readings, local chat, background execution and uninstall. To check the SQLite upgrade, pass the previous installer path with `-PreviousInstaller`. The GitHub workflow offers an optional manual build and installation check.
+
+### Distribution and signing
+
+The build generates numeric installer metadata from UTC. The download page keeps stable filenames and displays the SHA-256 links. Keep the verified installer, its matching source ZIP and checksums off the servers. Use [`publish-windows-download.py`](../deploy/publish-windows-download.py) to replace the live download on each serving host. Pass the current installer digest via `--expect-preview-sha256` and the previous page digest via `--expect-page-sha256` when supplying `--page`. The publisher verifies the staged files, swaps the preview directory and removes the displaced copy. After a WAR replacement, pass the same verified release directory with `--assets` to reattach the downloads.
 
 For a signed website build, use Windows SDK SignTool with a publicly trusted code-signing certificate in the build user's `CurrentUser\My` store and its accessible signing key. Run `./build-windows.ps1 -SigningThumbprint <thumbprint> -TimestampUrl <RFC3161-HTTPS-URL> -SignToolPath <signtool.exe-path>`. This signs the Murmwick executables and libraries and lets Inno Setup sign the installer and uninstaller. The build verifies the installer and payload before writing the checksum. Run `./verify-windows.ps1` to check the installed uninstaller. Use a new internal installer build number when replacing an archived preview, then update the download page's signature notice after verifying the package on both origins.
+
+### Windows release checks
+
+Before publishing, verify the Windows install and the live OpenAI checks. On Windows, set `MURMWICK_OPENAI_TEST_KEY` for the test process and run `dotnet run --project Murmwick.LiveChecks -c Release -f net10.0-windows10.0.22000.0`. The live check uses synthetic PCM for audio, a new disposable Notepad window, and the consented Windows maintenance operations on the test machine. The unit tests also exercise a real loopback MCP server. For the optional manual CI run with live checks, provide the test key to the restricted `murmwick-windows-live` environment and allow the intended ref.
+
+To verify Chinese task planning, file operations and Windows authorization on an interactive Windows test machine, append `-- pc-task` to the live check command. It uses a temporary folder and checks the copied bytes and that Notepad opens. Approve the DNS cache test in Windows when prompted.
 
 ## Features in the preview
 
 The preview includes streaming chat, attachments, Markdown and tables, sources, image generation and editing, recorded speech transcription, local read-aloud, device status, local memory and recurring tasks. The app uses plain text for formulas.
 
-- **Live voice.** All-purpose chat → Live voice connects the selected Windows microphone to OpenAI Realtime. Speak while Murmwick replies to interrupt it, or use Mute and Disconnect. Save a transcript when you want a local copy. Windows audio device settings apply to the microphone and default output.
+- **Live voice.** All-purpose chat → Live voice connects the selected Windows microphone to OpenAI Realtime. Speak while Murmwick replies to interrupt it, or use **Mute microphone** and **Disconnect**. Save a transcript when you want a local copy. Windows audio device settings apply to the microphone and default output.
 - **Projects.** Use the folder button in the sidebar to create a project and import UTF-8 documents or PDFs with a text layer. Murmwick indexes files locally, keeps each project's conversations separate, and shows the source sections used in a reply.
-Before publishing, verify the Windows install and the live OpenAI checks. On Windows, set `MURMWICK_OPENAI_TEST_KEY` for the test process and run `dotnet run --project Murmwick.LiveChecks -c Release -f net10.0-windows10.0.22000.0`. The live check uses synthetic PCM for audio, a new disposable Notepad window, and the consented Windows maintenance operations on the test machine. The unit tests also exercise a real loopback MCP server. For the optional manual CI run with live checks, provide the test key to the restricted `murmwick-windows-live` environment and allow the intended ref.
-
-To verify Chinese task planning, file operations and Windows authorization on an interactive Windows test machine, append `-- pc-task` to the live check command. It uses a temporary folder and checks the copied bytes and that Notepad opens. Approve the DNS cache test in Windows when prompted.
 
 ### Learn with a workbook
 

@@ -72,25 +72,30 @@ class ChatStreamTest {
 
     @Test
     void finalEnvelopeRecoversTheAnswerAndItsCitationsWithoutInterimText() throws Exception {
-        var req=request("openai").put("webSearch",true);
-        var interim=ModelGateway.JSON.createObjectNode().put("type","message").put("phase","commentary");
-        interim.putArray("content").addObject().put("type","output_text").put("text","Checking...");
-        var item=ModelGateway.JSON.createObjectNode().put("type","message").put("phase","final_answer");
-        var part=item.putArray("content").addObject().put("type","output_text").put("text","Confirmed.");
-        var annotation=part.putArray("annotations").addObject().put("type","url_citation")
-                .put("url","https://example.org/result").put("title","Evidence").put("end_index",4);
-        var result=ModelGateway.JSON.createObjectNode();
+        var req = request("openai").put("webSearch", true);
+        var interim = ModelGateway.JSON.createObjectNode().put("type", "message").put("phase", "commentary");
+        interim.putArray("content").addObject().put("type", "output_text").put("text", "Checking...");
+        var item = ModelGateway.JSON.createObjectNode().put("type", "message").put("phase", "final_answer");
+        var part = item.putArray("content").addObject().put("type", "output_text").put("text", "Confirmed.");
+        var annotation = part.putArray("annotations")
+                                 .addObject()
+                                 .put("type", "url_citation")
+                                 .put("url", "https://example.org/result")
+                                 .put("title", "Evidence")
+                                 .put("end_index", 4);
+        var result = ModelGateway.JSON.createObjectNode();
         result.putArray("output").add(interim).add(item);
-        String stream=event("{\"type\":\"response.output_item.added\",\"item\":"+interim+"}")
-                +event("{\"type\":\"response.output_text.delta\",\"delta\":\"Checking...\"}")
-                +event("{\"type\":\"response.output_item.done\",\"item\":"+interim+"}")
-                +event("{\"type\":\"response.output_text.annotation.added\",\"annotation\":"+annotation+"}")
-                +event("{\"type\":\"response.completed\",\"response\":"+result+"}");
-        for(Capture response:List.of(run(req,stream,"text/event-stream"),run(req,result.toString(),"application/json"))){
-            assertEquals("Confirmed.",response.text.toString());
-            var citations=response.last.get("done").at("/details/webCitations");
-            assertEquals(1,citations.size());
-            assertEquals("Evidence",citations.get(0).path("title").asText());
+        String stream = event("{\"type\":\"response.output_item.added\",\"item\":" + interim + "}")
+                + event("{\"type\":\"response.output_text.delta\",\"delta\":\"Checking...\"}")
+                + event("{\"type\":\"response.output_item.done\",\"item\":" + interim + "}")
+                + event("{\"type\":\"response.output_text.annotation.added\",\"annotation\":" + annotation + "}")
+                + event("{\"type\":\"response.completed\",\"response\":" + result + "}");
+        for (Capture response :
+                List.of(run(req, stream, "text/event-stream"), run(req, result.toString(), "application/json"))) {
+            assertEquals("Confirmed.", response.text.toString());
+            var citations = response.last.get("done").at("/details/webCitations");
+            assertEquals(1, citations.size());
+            assertEquals("Evidence", citations.get(0).path("title").asText());
         }
     }
 

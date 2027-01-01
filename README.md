@@ -17,6 +17,7 @@ For local development, see [Build and test](#build-and-test) and the [repository
 - Download a generated text file or ZIP directly from a completed chat. Signed-in users also get a library copy. Uploads and generated files can be moved to trash from a chat or the library.
 - Select several files in Trash for one confirmed permanent deletion. Deleting a chat leaves files in place unless you check the option to move its uploads and generated files to trash. Newly linked files already borrowed from the library are excluded.
 - Sign in to an existing account to save conversations, files and encrypted API keys. Registration is closed. Guests have temporary sessions.
+- While the latest web chat is generating a text reply, sign in to the same account on another device or reload the page there. You can follow the available reasoning summary and the reply as it grows. Expand or collapse the summary on either device. Only the original session can stop generation. Guest previews stay in the original tab.
 - Enable account memory in Personalization to add or correct preferences. Future chats and calls can use saved preferences and notes that match the current question. A reply can show how many notes were supplied to the model. Automatic extraction and summaries can incur OpenAI charges.
 - Preview and confirm a profile photo or a reset to the default avatar. New sign-ins expire after ten minutes of inactivity. Checking the timer leaves the deadline unchanged.
 - In **Settings → Login sessions**, choose **No idle timeout** for this sign-in on a trusted device. Review active browsers and up to eight recently ended sessions, or sign out a device. Each account can keep up to 16 untimed sessions. A persistent, secure, HTTP-only cookie lets the same browser profile restore this sign-in after a browser or computer restart, application reload or server change. Murmwick renews its 400-day lifetime during use. Browser policies can shorten it. Signing out or revoking the sign-in invalidates the cookie. Clearing site data or closing a private window also prevents restoration. Password changes sign out other devices. The default ten-minute idle timeout still applies to ordinary sign-ins.
@@ -44,6 +45,8 @@ In a web voice or video call, tap **Attach file**, then **Choose files**. Cancel
 Paste images into the composer with **⌘V** (**Ctrl+V** on Windows or Linux), drag files from Finder, or choose **File**. Add any nonempty file up to 500 MB (500,000,000 bytes). Each message can include up to 64 attachments, including up to 20 images. Select **×** to remove one. Pasting more than 5,000 characters or overflowing the normal 30,000-character field creates a TXT attachment. Select **Insert into message** to edit it. Text over 30,000 characters is sent as a TXT attachment.
 
 Model input copies share a 4 MiB budget. The browser can resize images, send an excerpt of UTF-8 text, and include PDF, DOCX, XLSX and PPTX documents that fit. The model receives only the name and size of other files and documents outside that budget. Documents go to the model only on the turn you attach them to. Attach them again if a later question needs the original. For long conversations the transcript stays in the chat. The model receives the newest turns that fit 60 messages and 90,000 text characters, starting with a user message.
+
+**Video attachments** work with videos your browser can decode, such as H.264 MP4 files. When you select **Send**, the browser samples up to 12 frames per video in time order and includes their timestamps and any captions it can read at those times. Photos take priority. Photos and frames share the 20-image limit and the same 4 MiB budget. Samples go to the model only for this message and can miss brief events. The model receives no audio. For dialogue, attach an accompanying UTF-8 SRT, VTT or transcript. Signed-in users can select the original video again from the library. Guests should keep a local copy.
 
 Select a picture in the composer or above a sent message for a larger view. Use the arrows, left and right keys, thumbnail strip or a swipe to browse that draft or message’s pictures. Press Escape or select the close button to return without changing the draft. When reopening a chat, select **Load image** to fetch a large original on demand.
 
@@ -77,13 +80,19 @@ The [WebRTC connection](https://developers.openai.com/api/docs/guides/voice-webr
 
 The request path for API calls and Live signaling is **browser → this site's Java service → the selected provider's official API**. An explicit destination allowlist is used and upstream redirects are disabled.
 
-Guest conversations, bounded attachment copies and provider keys are encrypted in the shared SQL guest store and associated with the current server session and browser tab, so they can be restored on refresh. Large or unsupported originals are available only on the current page. Keep a local copy before refreshing. Tomcat replicates only an immutable random guest identity, while the shared SQL gate protects concurrent updates, staging, idempotent results and global capacity. Access expires after ten minutes of inactivity; encrypted rows and operation receipts remain until explicit maintenance and are not physically erased when a tab closes. A still-valid Tomcat session can explicitly renew its guest lease without discarding pending operations. The tab identifier and preferences are stored in the browser. Necessary cookies support sessions and sign-in. Legacy opt-in local chat history is migrated when present. Guest data is separate from account data unless the user chooses to import it.
+Guest conversations, bounded attachment copies and provider keys are encrypted in shared SQL storage. They belong to the current server session and browser tab so a refresh can restore them. Large or unsupported originals are available only on the current page. Keep a local copy before refreshing.
+
+Tomcat replicates only an immutable random guest ID. Shared SQL storage coordinates concurrent updates, staging, idempotent results and global capacity. Access expires after ten minutes of inactivity. Closing a tab leaves encrypted records and operation receipts in place until explicit maintenance. A valid Tomcat session can renew its guest lease and keep pending operations.
+
+The browser stores the tab ID and preferences. Necessary cookies support sessions and sign-in. Murmwick migrates legacy local history saved with consent. Guest data stays separate from account data unless you choose to import it.
 
 Signed-in accounts can save conversations and files in the account workspace and store provider keys in an encrypted vault. The server needs its private database configuration and vault key to access this data. File-library limits are 2 GB (2,000,000,000 bytes) per account, including trash and in-flight reservations, and 500 MB per uploaded file. Files larger than 4 MiB use 2 MiB chunks and SHA-256 verification on upload and download. Generated chat downloads retain a 4 MiB limit. Historical image reservations have their own 12 MiB limit. The account quota returned by the workspace API drives the library display.
 
-Every model/search/batch/realtime intent now carries a durable request UUID. Confirmed CLAIMED and SENT receipts precede external dispatch; SENT/UNKNOWN are queried rather than automatically replayed. Results are encrypted, bounded and recoverable by the same owner when retained. A browser keeps the original UUID until its displayed result is separately saved with account/guest durability confirmation. Realtime audio remains a live stream and is not replayed after a crash. This is not an exactly-once billing guarantee from a provider. Keep provider receipts, database contents and encryption configuration together in the owner’s protected off-server recovery copy.
+Each model, search, batch or realtime request has a persistent UUID. Murmwick confirms the `CLAIMED` and `SENT` receipts before external dispatch. If the state is `SENT` or `UNKNOWN`, check the [original request](docs/request-status.md) before sending again. Another request may incur another charge.
 
-The source viewer exposes 33 actual Java and JavaScript files with SHA-256 fingerprints. Maven bundles the current files unchanged under `WEB-INF/classes/call-source/`. `GET /api/source` lists them; `GET /api/source?file=server/ModelGateway.java` reads an allowlisted file. The endpoint does not read arbitrary server files, environment variables or credentials.
+The original owner can recover retained results within the storage limits. Results are encrypted. The browser keeps the UUID until the account or guest workspace confirms that it saved the displayed result. Realtime audio is never replayed after a crash. Keep provider receipts, database contents and encryption settings together in the owner's protected off-server recovery copy.
+
+The source viewer lists 36 Java and JavaScript files from the [`CallSources` allowlist](src/main/java/com/murmwick/CallSources.java) with their SHA-256 fingerprints. Maven bundles the sources under `WEB-INF/classes/call-source/`. Use `GET /api/source` to list the allowed files and `GET /api/source?file=server/ModelGateway.java` to read one. The endpoint cannot read arbitrary server files, environment variables or credentials.
 
 ## Build and test
 
@@ -97,6 +106,12 @@ Run the web build from the repository root with JDK 17+, Python 3, Maven 3.9+ an
 
 The script builds the runtime catalogue from the [reviewed model data](research/official-models.json), runs the JavaScript and Java tests, builds `target/murmwick.war` and compares the packaged browser scripts and embedded sources with the checkout. JavaScript results appear in the terminal. Java reports are in `target/surefire-reports/`.
 
+### Switching providers
+
+OpenAI is the only active integration. To switch to another reviewed provider that supports the same Responses and Live protocols, set `activeProvider` in [`research/official-models.json`](research/official-models.json) to its key in `integrations`. Register new compatible providers in that file with a distinct ID, official HTTPS base URL, documentation links, chat model and voice model. Use separate credentials for each provider. Never reuse an ID for a different service or store keys in this file.
+
+Run `./scripts/build.sh` to generate the catalogue and WAR. The build checks the selected provider and a synthetic provider offline, including routing and streaming events. To repeat this check against an existing WAR, run `python3 -B scripts/verify-provider-switch.py`. Deploy the new WAR and rebuild the desktop app with the same catalogue. A different wire protocol requires a corresponding adapter.
+
 Run `python3 -B scripts/check-war.py` to check an existing WAR. An optional argument selects another archive.
 
 ### Windows desktop
@@ -105,9 +120,17 @@ For the portable desktop tests, run `dotnet test Murmwick.Tests/Murmwick.Tests.c
 
 ### Browser checks
 
-For a local media test with Playwright and an H.264-capable Chromium, run `node scripts/verify-live-video.cjs`. Set `CHROMIUM` to an installed executable if needed. The test uses synthetic devices and local peers. On a browser that blocks UDP, `--simulate-channel` checks the controls, SDP and preview without verifying remote frame delivery.
+Run the Playwright scripts from the repository root with Chromium. Set `CHROMIUM` to the browser executable if needed. These scripts use synthetic conversations and simulated responses.
 
-Run `node scripts/verify-chat-attachments.cjs` to check paste, drag and drop, removal, text expansion, attachment limits, and photo navigation, zoom and panning before and after sending. Add `--full-size` to hash and send a 500 MB test file in chunks to a simulated endpoint in the browser. The test uses no paid model calls.
+| Command | Local check |
+| --- | --- |
+| `node scripts/verify-reply-recovery.cjs` | Refresh during generation, read the original receipt and check for duplicate dispatches |
+| `node scripts/verify-cross-device.cjs` | Follow a signed-in conversation in a simulated mobile session |
+| `node scripts/verify-reasoning-summary.cjs` | Check the reasoning summary and its expand and collapse controls |
+
+For the local media test, run `node scripts/verify-live-video.cjs` with an H.264-capable Chromium. The test uses synthetic devices and local peers. On a browser that blocks UDP, `--simulate-channel` checks the controls, SDP and preview without verifying remote frame delivery.
+
+Run `node scripts/verify-chat-attachments.cjs` to check paste, drag and drop, removal, text expansion, attachment limits, and photo navigation, zoom and panning before and after sending. Add `--video` to test sampling, captions, cancellation and follow-up messages with an 11.3 MB MP4 in a browser with H.264 recording and decoding. Add `--full-size` to hash and send a 500 MB test file in chunks to a simulated endpoint in the browser. The test uses no paid model calls.
 
 ## Deployment and transactions
 
@@ -160,9 +183,9 @@ See the [model catalogue review](docs/flagship-model-review.md) and [Tomcat reve
 | `src/main/java/com/murmwick/` | Servlets, provider protocols, streaming, media, batches, realtime voice, parameter validation and source access |
 | `src/main/webapp/` | Bilingual interface, styles and browser interactions |
 | `src/main/resources/` | Generated catalogue and official platform links |
-| `src/test/` | Java and JavaScript regression tests |
+| `src/test/` | Java and JavaScript regression tests and [provider fixtures](src/test/resources/README.md) |
 | `research/official-models.json` | Reproducible model catalogue with per-model settings and references |
-| `scripts/` | Catalogue generation, build and deployment |
+| `scripts/` | Catalogue generation, builds and verification scripts |
 | `deploy/` | Nginx and certificate-renewal configuration |
 | `docs/` | Current catalogue, settings and verification notes |
 | `.tools/` | Maven build distribution, including its third-party notices |
@@ -186,3 +209,7 @@ File lists are paginated with `page` and `pageSize` (maximum 100); responses inc
 See [identifier reuse policy](docs/identifier-reuse.md) for the current safe numeric-ID scope, transaction and generation requirements, and identifiers that must not be recycled.
 
 [GeoNames index and update instructions](src/main/resources/geonames/README.txt)
+
+## Release and recovery
+
+Publish `murmwick.war` and the Windows installer under stable names. Maven uses `current`. Windows generates numeric metadata during the build. Record the Git commit, UTC time and SHA-256 of each release. Keep dated recovery copies off the hosts, including the source matching the installer.

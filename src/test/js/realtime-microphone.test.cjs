@@ -1,3 +1,4 @@
+const createVoiceContext = require('./voice-context.cjs');
 'use strict';
 const { test } = require('node:test'),
   assert = require('node:assert/strict'),
@@ -22,7 +23,7 @@ function deviceHarness(enumerateDevices) {
         listeners[name] = fn;
       },
     };
-  const context = vm.createContext({
+  const context = createVoiceContext({
     navigator: {
       mediaDevices: {
         enumerateDevices,
@@ -122,7 +123,7 @@ test('an explicitly chosen Chinese transcription language survives rebuilding vo
       },
     }),
   };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     m: { outputs: ['audio'] },
     task: 'realtime',
     document,
@@ -174,7 +175,7 @@ test('the selected microphone sends quiet frames without a warning', async () =>
     connect() {}
     disconnect() {}
   }
-  const context = vm.createContext({
+  const context = createVoiceContext({
     rt: state,
     navigator: {
       mediaDevices: {
@@ -246,7 +247,7 @@ test('manual transcription audio volume alone does not count as account activity
     connect() {}
     disconnect() {}
   }
-  const context = vm.createContext({
+  const context = createVoiceContext({
     rt: state,
     StarSessionIdle: {
       activity() {
@@ -294,7 +295,7 @@ test('a late microphone permission grant is released after session expiry', asyn
     },
     stream = { getTracks: () => [track], getAudioTracks: () => [track] };
   const state = { ready: true, recording: false, stopping: false, audio: { audioWorklet: {} } };
-  const context = vm.createContext({
+  const context = createVoiceContext({
     rt: state,
     navigator: { mediaDevices: { getUserMedia: () => pending } },
     t: x => x,
@@ -356,7 +357,7 @@ test('capture watchdog reports a later audio stall and track mute instead of sta
     connect() {}
     disconnect() {}
   }
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     $: id => (id === 'realtimeDetails' ? details : null),
     navigator: { mediaDevices: { getUserMedia: async () => stream } },
@@ -434,7 +435,7 @@ test('switching microphone while recording pauses then restarts with the selecte
       },
     },
   };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     $: id => controls[id],
     finishRecording: async () => {

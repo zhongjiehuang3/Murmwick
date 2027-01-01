@@ -3,23 +3,18 @@ package com.murmwick;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.io.*;
 import java.util.*;
 
 final class Catalog {
-    static final String OPEN_PROVIDER = "openai";
+    static final String OPEN_PROVIDER = ModelProfile.ACTIVE.id;
     static final JsonNode DATA;
-    static final String CHAT = "gpt-6.3-astra";
-    static final String LIVE = "gpt-live-1.2";
+    static final String CHAT = ModelProfile.ACTIVE.chat;
+    static final String LIVE = ModelProfile.ACTIVE.live;
     private static final Map<String, JsonNode> INDEX = new HashMap<>();
     static {
-        try (InputStream stream = Catalog.class.getResourceAsStream("/catalog.json")) {
-            DATA = ModelGateway.JSON.readTree(Objects.requireNonNull(stream));
-            ApiRoutes.enrich(DATA);
-            DATA.path("models").forEach(m -> INDEX.put(m.path("uid").asText(), m));
-            if (!INDEX.keySet().equals(Set.of("openai|" + CHAT, "openai|" + LIVE)) || DATA.path("models").size() != 2)
-                throw new IOException("Unexpected model catalogue");
-        } catch (IOException e) { throw new ExceptionInInitializerError(e); }
+        DATA = ModelProfile.ACTIVE.publicCatalog();
+        ApiRoutes.enrich(DATA);
+        DATA.path("models").forEach(m -> INDEX.put(m.path("uid").asText(), m));
     }
     static boolean isOpen(String provider) { return OPEN_PROVIDER.equals(provider); }
 
@@ -32,7 +27,7 @@ final class Catalog {
     }
 
     static void requireOpen(String provider) throws StorageFailure {
-        if (!isOpen(provider)) throw new StorageFailure(403, "PROVIDER_DISABLED", "Murmwick 当前仅开放 OpenAI 模型。");
+        if (!isOpen(provider)) throw new StorageFailure(403, "PROVIDER_DISABLED", "Murmwick 当前仅开放 "+ModelProfile.ACTIVE.name+" 模型。");
     }
 
     static JsonNode publicData() { return DATA.deepCopy(); }

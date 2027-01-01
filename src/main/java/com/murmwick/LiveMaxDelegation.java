@@ -202,7 +202,7 @@ final class LiveMaxDelegation {
         int last = turns.size() - 1;
         while (last >= 0 && (!turns.get(last).role.equals("user") || turns.get(last).text.toString().isBlank())) last--;
         if (last < 0) return null;
-        ObjectNode request = ModelGateway.JSON.createObjectNode().put("provider", "openai").put("model", model)
+        ObjectNode request = ModelGateway.JSON.createObjectNode().put("provider", Catalog.OPEN_PROVIDER).put("model", model)
                 .put("chatMode", "max").put("apiKey", key).put("timeZone", zone)
                 .put("webSearch", webSearch).put("system", instructions);
         var messages = request.putArray("messages");

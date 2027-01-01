@@ -1,3 +1,4 @@
+const createVoiceContext = require('./voice-context.cjs');
 const { test } = require('node:test'),
   assert = require('node:assert/strict'),
   fs = require('node:fs'),
@@ -20,7 +21,7 @@ test('Live audio and interleaved transcripts are handled without Realtime respon
       playing: new Set(),
       ignoredResponses: new Set(),
     };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     current: { messages },
     t: x => x,
@@ -64,7 +65,7 @@ test('an unmatched citation never creates a reply or interrupts an input fragmen
   const search = require('../../main/webapp/realtime-search-ui.js'),
     messages = [],
     state = { model: { id: 'gpt-live-1' }, webSearch: true };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     current: { messages },
     StarRealtimeSearch: search,
@@ -109,7 +110,7 @@ test('Live clears a cancelled reasoning notice without clearing a newer one', ()
   const notices = [],
     state = { model: { id: 'gpt-live-1.2' } };
   const indicator = {};
-  const ctx = vm.createContext({ rt: state, $: () => indicator, t: x => x, setTimeout: () => 1, clearTimeout() {},
+  const ctx = createVoiceContext({ rt: state, $: () => indicator, t: x => x, setTimeout: () => 1, clearTimeout() {},
     realtimeNotice: value => notices.push(value) });
   vm.runInContext(section('function rtEvent(event){', "$('connectRealtime').onclick"), ctx);
   const reasoning = (delegationId, status) =>
@@ -128,7 +129,7 @@ test('Live clears a cancelled reasoning notice without clearing a newer one', ()
 test('Live keeps a pause for reasoning in the same answer and splits on an overlapping correction', () => {
   const messages = [],
     state = { model: { id: 'gpt-live-1.2' } };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     current: { messages },
     t: x => x,
@@ -165,7 +166,7 @@ test('Live keeps a pause for reasoning in the same answer and splits on an overl
 test('Live backend validation error is clear without changing other errors', () => {
   const notices = [],
     state = { model: { id: 'gpt-live-1' }, ready: true, webSearch: true };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     t: x => x,
     realtimeNotice: x => notices.push(x),
@@ -189,7 +190,7 @@ test('Live search reports status and keeps safe sources separate by delegation',
     messages = [],
     notices = [],
     state = { model: { id: 'gpt-live-1' }, webSearch: true };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     StarRealtimeSearch: search, $:()=>({}), setTimeout:()=>1, clearTimeout(){},
     t: x => x,
@@ -259,7 +260,7 @@ test('Live microphone resumes and mutes without sending Realtime turn controls',
     connect() {}
     disconnect() {}
   }
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     navigator: { mediaDevices: { getUserMedia: async () => stream } },
     AudioWorkletNode: Worklet,
@@ -317,7 +318,7 @@ test('Live orderly close waits for socket closure before reconciling the receipt
     audio: { close: async () => {} },
     dispatched: true,
   };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     rtGeneration: 0,
     rtConnecting: false,
@@ -347,7 +348,7 @@ test('Live microphone control waits for its matching confirmation and reports re
     timers = new Map(),
     state = { model: { id: 'gpt-live-1' }, ready: true };
   let next = 0;
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     t: x => x,
     rtSend: event => sent.push(event),
@@ -401,7 +402,7 @@ test('Live microphone remains busy until the mute acknowledgement arrives', asyn
       },
     },
   };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     t: x => x,
     clearTimeout,
@@ -433,7 +434,7 @@ test('Live microphone remains busy until the mute acknowledgement arrives', asyn
 test('the verified answer is visible before speech and late transcripts do not duplicate it', () => {
   const messages = [], ui = {}, timers = new Map();
   const state = { model: {id: 'gpt-live-1.2'}, ready:true };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state, current:{messages}, $: k => ui[k] ??= {}, t:v=>v, realtimeNotice() {},
     setTimeout(fn) { timers.set(fn,fn); return fn; }, clearTimeout(fn) { timers.delete(fn); },
     queueRender() {}, addRtMessage(role, content) {
@@ -472,7 +473,7 @@ test('the verified answer is visible before speech and late transcripts do not d
 
 test('a rejected in-call command expires and never poisons the session close receipt', () => {
   const notice = {}, timers = [], state = { model: { id:'gpt-live-1.2' }, ready:true };
-  const ctx = vm.createContext({rt:state,$:()=>notice, t:x=>x, setTimeout:fn=>timers.push(fn),clearTimeout(){},
+  const ctx = createVoiceContext({rt:state,$:()=>notice, t:x=>x, setTimeout:fn=>timers.push(fn),clearTimeout(){},
     realtimeNotice:value=>notice.textContent=value});
   vm.runInContext(section('function rtEvent(event){', "$('connectRealtime').onclick"), ctx);
   const event={type:'murmwick.error',errorCode:'invalid_request_error',message:'Action declined'};
@@ -490,7 +491,7 @@ test('a rejected in-call command expires and never poisons the session close rec
 test('a safety refusal clears only the pending turn and leaves the microphone connected', () => {
   const ui={realtimeNotice:{},liveThinking:{}},timers=[];
   const state={model:{id:'gpt-live-1.2'},ready:true,recording:true,reasoningDelegation:'first',awaitingSpeech:true};
-  const ctx=vm.createContext({rt:state,$:id=>ui[id],t:x=>x,clearTimeout(){},setTimeout:fn=>timers.push(fn),
+  const ctx=createVoiceContext({rt:state,$:id=>ui[id],t:x=>x,clearTimeout(){},setTimeout:fn=>timers.push(fn),
     realtimeNotice:text=>ui.realtimeNotice.textContent=text,endRealtime:assert.fail});
   vm.runInContext(section('function rtEvent(event){', "$('connectRealtime').onclick"),ctx);
   ctx.rtEvent({type:'murmwick.turn_declined'});
@@ -508,7 +509,7 @@ test('a safety refusal clears only the pending turn and leaves the microphone co
 
 test('a late delegated answer retains its original question, sources and diagram across an interruption',()=>{
   const messages=[],state={model:{id:'gpt-live-1.2'},ready:true,webSearch:true};
-  const ctx=vm.createContext({
+  const ctx=createVoiceContext({
     rt:state,current:{messages},StarRealtimeSearch:require('../../main/webapp/realtime-search-ui.js'),
     StarVisuals:require('../../main/webapp/visuals.js'),$:()=>({}),t:v=>v,setTimeout:()=>1,clearTimeout(){},
     queueRender(){},render(){},realtimeUi(){},realtimeNotice(){}
@@ -547,7 +548,7 @@ test('a late delegated answer retains its original question, sources and diagram
 test('Live sidetone gate yields on sustained speech, recovers, and respects existing mute',()=>{
   let release, stopped=0;
   const state={rtc:{}},speaker={muted:false};
-  const ctx=vm.createContext({rt:state,$:()=>speaker,stopPlayback:()=>stopped++,
+  const ctx=createVoiceContext({rt:state,$:()=>speaker,stopPlayback:()=>stopped++,
     setTimeout:(fn,ms)=>{assert.equal(ms,430);release=fn;return 1;},clearTimeout(){}});
   vm.runInContext(section('function liveInterruption(state){','function microphoneError('),ctx);
   const gate=ctx.liveInterruption(state);

@@ -25,15 +25,23 @@ public static class Attachments
         while ((read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
         {
             if (buffer.Length + read > limit)
-                throw new MurmwickException(type == "text/plain" ? "Text attachments must be under 96 KB." : "PDF and image attachments must be under 6 MiB.");
+                throw new MurmwickException(type == "text/plain"
+                    ? "Text attachments must be under 96 KB."
+                    : "PDF and image attachments must be under 6 MiB.");
             buffer.Write(chunk, 0, read);
         }
         var bytes = buffer.ToArray();
         if (bytes.Length == 0) throw new MurmwickException("The selected file is empty.");
         if (type == "text/plain")
         {
-            try { _ = new UTF8Encoding(false, true).GetCharCount(bytes); }
-            catch (DecoderFallbackException) { throw new MurmwickException("Save the text file in UTF-8 and attach it again."); }
+            try
+            {
+                _ = new UTF8Encoding(false, true).GetCharCount(bytes);
+            }
+            catch (DecoderFallbackException)
+            {
+                throw new MurmwickException("Save the text file in UTF-8 and attach it again.");
+            }
         }
         return new Attachment(Path.GetFileName(name), type, bytes);
     }

@@ -9,7 +9,7 @@ final class SearchMetadata {
         if ("web_search_call".equals(item.path("type").asText())) {
             details.put("webSearchUsed", true);
             for (JsonNode source : item.at("/action/sources")) add(source, details, false);
-        } else if (ModelGateway.answerMessage(item)) {
+        } else if (ModelProfile.ACTIVE.adapter.answerMessage(item)) {
             for (JsonNode part : item.path("content")) {
                 if (!"output_text".equals(part.path("type").asText())) continue;
                 for (JsonNode citation : part.path("annotations")) annotation(citation, details);

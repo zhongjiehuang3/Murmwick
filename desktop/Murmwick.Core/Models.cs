@@ -33,18 +33,28 @@ public static class ModelCatalog
     public const string Luna = "gpt-6-luna";
     public static IReadOnlyList<string> ComputerModels { get; } = [Terra, Luna, "gpt-6.2-sol", "gpt-6.2-astra"];
 
-    private static readonly CatalogEntry[] Entries = ReadModels();
+    // The desktop and server consume the same reviewed build artifact. The
+    // protocol slot retains its old enum name for persisted preferences.
+    private static readonly CatalogProfile Profile = ReadModels();
+    public static string ProviderId => Profile.Provider;
+    internal static Uri ApiBase => Profile.ApiBase;
+    internal static Uri Socket(string path) =>
+        new UriBuilder(new Uri(ApiBase, path)) { Scheme = "wss", Port = -1 }.Uri;
+    private static CatalogEntry[] Entries => Profile.Entries;
     public static IReadOnlyList<CatalogModel> OpenAiModels { get; } =
-        Entries.Where(entry => entry.Categories.Contains("chat") && !entry.Batch).Select(entry => entry.Model)
+        Entries.Where(entry => entry.Categories.Contains("chat") && !entry.Batch)
+            .Select(entry => entry.Model)
             .Concat(new CatalogModel[]
             {
                 new(Terra, "GPT-6.1 Terra", ["none", "low", "medium", "high", "xhigh", "max"]),
                 new(Luna, "GPT-6 Luna", ["none", "low", "medium", "high", "xhigh", "max"])
             })
-            .DistinctBy(model => model.Id).ToArray();
+            .DistinctBy(model => model.Id)
+            .ToArray();
+
     // These tools call their own endpoints. The web chat picker deliberately omits them.
     public const string TranscriptionModel = "gpt-transcribe";
-    public const string Live = "gpt-live-1.2";
+    public static string Live => Profile.Live;
     public const string RealtimeMini = "gpt-realtime-2.1-mini";
     public static IReadOnlyList<CatalogModel> ImageModels { get; } =
     [
@@ -58,20 +68,34 @@ public static class ModelCatalog
         new(RealtimeMini, "GPT-Realtime 2.1 Mini", [])
     ];
 
-    private static CatalogEntry[] ReadModels()
+    private static CatalogProfile ReadModels()
     {
         using var stream = typeof(ModelCatalog).Assembly.GetManifestResourceStream("Murmwick.ModelCatalog.json")!;
         using var catalog = JsonDocument.Parse(stream);
-        return catalog.RootElement.GetProperty("models").EnumerateArray()
-            .Where(m => m.GetProperty("provider").GetString() == "openai")
-            .Select(m => new CatalogEntry(new CatalogModel(m.GetProperty("id").GetString()!,
+        var provider = catalog.RootElement.GetProperty("providers").EnumerateArray().Single();
+        string id = provider.GetProperty("id").GetString()!;
+        var origin = new Uri(provider.GetProperty("baseUrl").GetString() + "/", UriKind.Absolute);
+        if (provider.GetProperty("protocol").GetString() != "openai" ||
+            origin.Scheme != Uri.UriSchemeHttps || !origin.IsDefaultPort ||
+            origin.UserInfo != "" || origin.Query != "" || origin.Fragment != "" ||
+            (id == "openai" && origin.Host != "api.openai.com"))
+            throw new InvalidDataException("Unsupported model integration.");
+
+        var entries = catalog.RootElement.GetProperty("models").EnumerateArray()
+            .Where(m => m.GetProperty("provider").GetString() == id)
+            .Select(m => new CatalogEntry(
+                new CatalogModel(
+                    m.GetProperty("id").GetString()!,
                     m.GetProperty("name").GetString()!.Replace("OpenAI: ", ""),
                     m.GetProperty("reasoning").EnumerateArray().Select(x => x.GetString()!).ToArray()),
                 m.GetProperty("categories").EnumerateArray().Select(x => x.GetString()!).ToArray(),
                 m.GetProperty("batch").GetBoolean()))
             .ToArray();
+        var live = entries.Single(entry => entry.Categories.Contains("realtime")).Model.Id;
+        return new CatalogProfile(id, origin, live, entries);
     }
 
+    private sealed record CatalogProfile(string Provider, Uri ApiBase, string Live, CatalogEntry[] Entries);
     private sealed record CatalogEntry(CatalogModel Model, string[] Categories, bool Batch);
 }
 

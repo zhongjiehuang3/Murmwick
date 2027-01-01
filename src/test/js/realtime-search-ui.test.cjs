@@ -8,6 +8,7 @@ const app = fs.readFileSync(path.join(web, 'app.js'), 'utf8');
 function controlsFor(model, task) {
   const controls = { task: { value: task }, webSearch: { checked: true }, searchHelp: {} };
   const context = vm.createContext({
+    catalog: require('../resources/catalog.json'),
     selectedModel: () => model,
     realtimeActive: false,
     t: x => x,

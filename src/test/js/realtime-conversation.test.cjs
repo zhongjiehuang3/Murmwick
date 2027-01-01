@@ -1,3 +1,4 @@
+const createVoiceContext = require('./voice-context.cjs');
 const { test } = require('node:test'),
   assert = require('node:assert/strict'),
   fs = require('node:fs'),
@@ -31,7 +32,7 @@ function realtimeHarness() {
     audioDuration: 5,
     contentIndex: 0,
   };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     t: x => x,
     rtSend: event => sent.push(event),
@@ -95,7 +96,7 @@ function playbackHarness() {
     audio,
     acceptAudio: true,
   };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     atob: x => x,
     Uint8Array,
@@ -185,7 +186,7 @@ test('small audio fragments support a normal 60 second reply and remain node-bou
   assert.equal(ended(), 0);
 });
 test('long audio notice has an English translation', () => {
-  const ctx = vm.createContext({});
+  const ctx = createVoiceContext({});
   vm.runInContext(fs.readFileSync(path.join(root, 'i18n-data.js'), 'utf8'), ctx);
   assert.match(vm.runInContext('UI_EN["语音过长，后续语音已省略；完整内容可查看文字。"]', ctx), /full text/i);
 });
@@ -234,7 +235,7 @@ test('map rendering waits until voice transcription and assistant reply are comp
       playing: new Set(),
       responding: false,
     };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     current,
     t: x => x,
@@ -372,7 +373,7 @@ test('voice conversation requests same-session transcription and opens only one 
     categories: ['realtime'],
     outputs: ['audio'],
   };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: null,
     rtGeneration: 0,
     rtConnecting: false,
@@ -493,7 +494,7 @@ test('pausing mid-speech finishes one turn; pausing while silent creates no repl
       },
     },
   };
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     rtSend: event => sent.push(event.type),
     realtimeState() {},
@@ -558,7 +559,7 @@ test('microphone sends input while the assistant speaks and reports device loss'
     connect() {}
     disconnect() {}
   }
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     navigator: {
       mediaDevices: {
@@ -637,7 +638,7 @@ test('microphone reports a missing audio stream without inventing recognition', 
     connect() {}
     disconnect() {}
   }
-  const ctx = vm.createContext({
+  const ctx = createVoiceContext({
     rt: state,
     navigator: { mediaDevices: { getUserMedia: async () => stream } },
     AudioWorkletNode: Worklet,
@@ -666,7 +667,7 @@ test('microphone reports a missing audio stream without inventing recognition', 
 });
 test('Chinese names apply only to the requested accounts and reverse when switching language', () => {
   const source = fs.readFileSync(path.join(root, 'account.js'), 'utf8'),
-    ctx = vm.createContext({ language: 'zh' });
+    ctx = createVoiceContext({ language: 'zh' });
   vm.runInContext(section(source, 'function localizedAccountName(', 'function accountDisplay('), ctx);
   assert.equal(vm.runInContext("localizedAccountName('Zhongjie Huang')", ctx), '黄中杰');
   assert.equal(vm.runInContext("localizedAccountName('Rong Huang')", ctx), '黄蓉');

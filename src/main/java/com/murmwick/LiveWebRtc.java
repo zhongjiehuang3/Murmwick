@@ -78,7 +78,7 @@ final class LiveWebRtc implements RealtimeBridge.Connector {
         URI uri = URI.create(ApiRoutes.LIVE_SESSIONS);
         ApiRoutes.requireOfficial(uri);
         HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(12))
-                .header("Content-Type", "application/json").header("Authorization", "Bearer " + key)
+                .header("Content-Type", "application/json").header("Authorization", ModelProfile.ACTIVE.adapter.authorization(key))
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
         try {
             ProviderOperations.beforeExternal();

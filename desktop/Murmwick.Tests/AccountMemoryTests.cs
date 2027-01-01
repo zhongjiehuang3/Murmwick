@@ -27,9 +27,16 @@ public class AccountMemoryTests
                 Notes.RemoveAll(n => n.Id == id);
                 if (action != "delete") Notes.Add(new(id, "FACT", data.GetProperty("text").GetString()!));
                 Revision++;
-                if (LoseAck) { LoseAck = false; throw new HttpRequestException("lost reply"); }
+                if (LoseAck)
+                {
+                    LoseAck = false;
+                    throw new HttpRequestException("lost reply");
+                }
             }
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new MemorySnapshot(Owner, Revision, true, Notes)) };
+            return new(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new MemorySnapshot(Owner, Revision, true, Notes))
+            };
         }
     }
 
@@ -45,26 +52,32 @@ public class AccountMemoryTests
             var profile = new DesktopAccountProfile { MemoryOwner = server.Owner, MemoryToken = "secret" };
             var sync = new AccountMemorySync(store, http);
             await sync.SyncAsync(profile, default);
+
             string note = Guid.NewGuid().ToString(), owner = server.Owner;
             store.ChangeAccountNote(owner, note, "Practice from a workbook");
             server.Offline = true;
             await Assert.ThrowsAsync<HttpRequestException>(() => sync.SyncAsync(profile, default));
+
             store = new LocalStore(root);
             sync = new AccountMemorySync(store, http);
             Assert.Single(store.AccountNotes(owner).Notes());
             Assert.Empty(store.AccountNotes(Guid.NewGuid().ToString()).Notes());
             Assert.Empty(store.Memories());
+
             server.Offline = false;
             server.LoseAck = true;
             await Assert.ThrowsAsync<HttpRequestException>(() => sync.SyncAsync(profile, default));
             await sync.SyncAsync(profile, default);
             Assert.Single(server.Notes);
             Assert.Empty(store.AccountNotes(owner).Pending);
+
             store.ChangeAccountNote(owner, note, "PC edit");
-            server.Notes[0] = new(note, "FACT", "Web edit"); server.Revision++;
+            server.Notes[0] = new(note, "FACT", "Web edit");
+            server.Revision++;
             await sync.SyncAsync(profile, default);
             Assert.True(Assert.Single(store.AccountNotes(owner).Pending).Conflict);
             Assert.Equal("Web edit", Assert.Single(server.Notes).Text);
+
             store.ChangeAccountNote(owner, note, "Reviewed edit");
             await sync.SyncAsync(profile, default);
             Assert.Equal("Reviewed edit", Assert.Single(server.Notes).Text);
@@ -73,6 +86,10 @@ public class AccountMemoryTests
             Assert.Empty(server.Notes);
             Assert.Empty(store.AccountNotes(owner).Notes());
         }
-        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(root, true); }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(root, true);
+        }
     }
 }

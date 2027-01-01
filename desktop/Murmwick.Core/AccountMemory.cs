@@ -37,7 +37,8 @@ public sealed class AccountMemory
             if (text.Length is 0 or > 120 || text.Any(char.IsControl))
                 throw new MurmwickException("Enter a memory of up to 120 characters.");
             if (Notes().Any(n => n.Id != id && n.Text.Equals(text, StringComparison.OrdinalIgnoreCase))) return;
-            if (Notes().Count >= 50 && !Notes().Any(n => n.Id == id)) throw new MurmwickException("Account memory holds up to 50 notes.");
+            if (Notes().Count >= 50 && !Notes().Any(n => n.Id == id))
+                throw new MurmwickException("Account memory holds up to 50 notes.");
         }
         var old = Pending.Find(e => e.Id == id);
         string? before = ServerText(id);
@@ -82,7 +83,9 @@ public sealed partial class LocalStore
         using var db = Open();
         using var transaction = db.BeginTransaction(deferred: change is null);
         using var query = Command(db, "SELECT content FROM account_memory WHERE owner=$owner", transaction, ("$owner", owner));
-        var state = query.ExecuteScalar() is string json ? JsonSerializer.Deserialize<AccountMemory>(json)! : new AccountMemory();
+        var state = query.ExecuteScalar() is string json
+            ? JsonSerializer.Deserialize<AccountMemory>(json)!
+            : new AccountMemory();
         if (change is not null)
         {
             change(state);
@@ -105,8 +108,12 @@ public sealed partial class LocalStore
 
 public sealed class AccountMemorySync(LocalStore store, HttpClient? transport = null)
 {
-    private static readonly HttpClient DefaultClient = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
-    { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 64 * 1024 };
+    private static readonly HttpClient DefaultClient = new(
+        new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        Timeout = TimeSpan.FromSeconds(12),
+        MaxResponseContentBufferSize = 64 * 1024
+    };
     private static readonly Uri Endpoint = new(DesktopAccountClient.Website, "api/desktop-connection");
 
     private async Task<MemorySnapshot> Request(DesktopAccountProfile profile, object body, CancellationToken token)
@@ -117,9 +124,12 @@ public sealed class AccountMemorySync(LocalStore store, HttpClient? transport = 
         using var response = await (transport ?? DefaultClient).SendAsync(request, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var state = await response.Content.ReadFromJsonAsync<MemorySnapshot>(token).ConfigureAwait(false);
-        if (state is null || state.Owner != profile.MemoryOwner || state.Revision < 0 || state.Memories is null ||
-            state.Memories.Count > 50 || state.Memories.Any(n => n is null || !Guid.TryParseExact(n.Id, "D", out _) ||
-                n.Text is not { Length: > 0 and <= 120 }) || state.Memories.DistinctBy(n => n.Id).Count() != state.Memories.Count)
+        if (state is null || state.Owner != profile.MemoryOwner || state.Revision < 0 ||
+            state.Memories is null || state.Memories.Count > 50 ||
+            state.Memories.Any(n => n is null ||
+                !Guid.TryParseExact(n.Id, "D", out _) ||
+                n.Text is not { Length: > 0 and <= 120 }) ||
+            state.Memories.DistinctBy(n => n.Id).Count() != state.Memories.Count)
             throw new InvalidDataException("Invalid memory snapshot.");
         return state;
     }
@@ -156,8 +166,15 @@ public sealed class AccountMemorySync(LocalStore store, HttpClient? transport = 
                 state.Pending[state.Pending.IndexOf(next)] = sent;
             });
             if (sent is null) return;
-            object body = sent.After is null ? new { action = "delete", revision = remote.Revision, id = sent.Id }
-                : new { action = sent.Before is null ? "add" : "edit", revision = remote.Revision, id = sent.Id, text = sent.After };
+            object body = sent.After is null
+                ? new { action = "delete", revision = remote.Revision, id = sent.Id }
+                : new
+                {
+                    action = sent.Before is null ? "add" : "edit",
+                    revision = remote.Revision,
+                    id = sent.Id,
+                    text = sent.After
+                };
             try
             {
                 remote = await Request(profile, body, token).ConfigureAwait(false);
